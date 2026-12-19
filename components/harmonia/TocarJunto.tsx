@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AcordeInfo, InstrumentoOuvir } from '../../services/harmonia/teoria';
 import { formasCAGED, midisDoAcorde, montarAcorde, nomeNota, parseAcorde } from '../../services/harmonia/teoria';
-import { pararTudo, tocarAcordeContinuo, tocarClique } from '../../services/harmonia/audio';
+import { pararTudo, prepararAmostrasBatida, tocarBatida, tocarClique } from '../../services/harmonia/audio';
 import { askHarmonia } from '../../services/harmonia/api';
 import { carregarBiblioteca, publicarNaBiblioteca } from '../../services/harmonia/biblioteca';
 import type { MusicaBiblioteca, PapelBiblioteca } from '../../services/harmonia/biblioteca';
@@ -13,7 +13,7 @@ import TecladoPiano from './TecladoPiano';
 // calibracao fica salva junto da musica no aparelho.
 
 type Modo = 'app' | 'video';
-type Batida = 'baixo' | 'cima' | 'pausa';
+type Batida = 'baixo' | 'cima' | 'fantasma' | 'pausa';
 
 interface Compasso {
   id: string;
@@ -58,6 +58,29 @@ const comp = (acorde: string, tempos = 4): Compasso => ({ id: novoId(), acorde, 
 function batidaPadrao(formula: number): Batida[] {
   const base: Batida[] = ['baixo', 'pausa', 'baixo', 'cima', 'pausa', 'cima', 'baixo', 'cima'];
   return Array.from({ length: formula * 2 }, (_, i) => base[i % base.length]);
+}
+
+function batidaComFantasmas(formula: number): Batida[] {
+  const base: Batida[] = ['baixo', 'fantasma', 'baixo', 'cima', 'fantasma', 'cima', 'baixo', 'cima'];
+  return Array.from({ length: formula * 2 }, (_, i) => base[i % base.length]);
+}
+
+function batidaBalada(formula: number): Batida[] {
+  const base: Batida[] = ['baixo', 'pausa', 'pausa', 'cima', 'pausa', 'cima', 'baixo', 'cima'];
+  return Array.from({ length: formula * 2 }, (_, i) => base[i % base.length]);
+}
+
+const ROTULO_BATIDA: Record<Batida, string> = {
+  baixo: 'mão descendo',
+  cima: 'mão subindo',
+  fantasma: 'fantasma abafada',
+  pausa: 'pausa, mão passa sem encostar',
+};
+
+function proximaBatida(atual: Batida): Batida {
+  return atual === 'baixo' ? 'cima'
+    : atual === 'cima' ? 'fantasma'
+    : atual === 'fantasma' ? 'pausa' : 'baixo';
 }
 
 const MUSICA_EXEMPLO: Musica = {
@@ -196,6 +219,8 @@ export default function TocarJunto() {
   const [buscaBiblioteca, setBuscaBiblioteca] = useState('');
   const [publicando, setPublicando] = useState(false);
   const [marcadoEm, setMarcadoEm] = useState<number | null>(null);
+  const [ouvindoPadrao, setOuvindoPadrao] = useState(false);
+  const audicaoPadraoRef = useRef(0);
   const [edicaoTexto, setEdicaoTexto] = useState('');
 
   useEffect(() => {
@@ -244,6 +269,7 @@ export default function TocarJunto() {
   const inicioAppRef = useRef<{ real: number; pos: number }>({ real: 0, pos: 0 });
   const ultimoCompassoRef = useRef(-1);
   const ultimoTempoRef = useRef(-999);
+  const ultimaSubAgendadaRef = useRef(-999);
 
   const indicePorTempos = useCallback((pos: number) => {
     let idx = -1;
@@ -263,6 +289,8 @@ export default function TocarJunto() {
           if (pos >= fim) {
             inicioAppRef.current = { real: performance.now(), pos: daParte[0].inicioTempos };
             ultimoCompassoRef.current = -1;
+            ultimaSubAgendadaRef.current = Math.floor(daParte[0].inicioTempos * 2) - 1;
+            pararTudo();
             setPosTempos(daParte[0].inicioTempos);
             raf = requestAnimationFrame(passo);
             return;
@@ -299,13 +327,51 @@ export default function TocarJunto() {
     }
     if (idxApp >= 0 && absIdxApp !== ultimoCompassoRef.current) {
       ultimoCompassoRef.current = absIdxApp;
-      if (acompanhamento) {
-        const cifra = transporCifra(itens[idxApp].compasso.acorde, musica.transposicao);
+    }
+    // Strumming: cada setinha toca na sua subdivisao, agendada um pouco
+    // antes com o relogio do audio para nao depender do quadro da tela.
+    if (acompanhamento && musica.batida.length) {
+      const subBase = Math.floor(posTempos * 2);
+      for (const sub of [subBase, subBase + 1]) {
+        if (sub < 0 || sub <= ultimaSubAgendadaRef.current) continue;
+        const atrasoSeg = (sub / 2 - posTempos) * segPorTempo;
+        if (atrasoSeg < -0.04 || atrasoSeg > 0.09) continue;
+        const posSub = sub / 2;
+        if (modoRepeticao === 'completa' && posSub >= totalTempos) continue;
+        const posCiclo = posNoCicloDe(posSub);
+        const idxSub = indicePorTempos(posCiclo);
+        if (idxSub < 0) continue;
+        ultimaSubAgendadaRef.current = sub;
+        const itemSub = itens[idxSub];
+        const subNoCompasso = Math.max(0, Math.floor((posCiclo - itemSub.inicioTempos) * 2 + 0.000001));
+        const indicePadrao = subNoCompasso % musica.batida.length;
+        const tipo = musica.batida[indicePadrao];
+        if (tipo === 'pausa') continue;
+        const cifra = transporCifra(itemSub.compasso.acorde, musica.transposicao);
         const info = parseAcorde(cifra);
-        if (info) void tocarAcordeContinuo(midisDoAcorde(info), instrumento, itens[idxApp].compasso.tempos * segPorTempo + 0.6);
+        if (!info) continue;
+        const intensidade = subNoCompasso === 0 ? 1
+          : subNoCompasso === musica.formula ? 0.88
+          : indicePadrao % 2 === 0 ? 0.78 : 0.66;
+        void tocarBatida(midisDoAcorde(info), instrumento, tipo, {
+          atrasoSeg: Math.max(0, atrasoSeg),
+          duracaoSeg: (segPorTempo / 2) * 1.9,
+          intensidade,
+          direcaoFantasma: indicePadrao % 2 === 0 ? 'baixo' : 'cima',
+        });
       }
     }
-  }, [posTempos, tocandoApp, idxApp, absIdxApp, itens, acompanhamento, metronomo, instrumento, musica.formula, musica.transposicao, segPorTempo]);
+  }, [posTempos, tocandoApp, idxApp, absIdxApp, itens, acompanhamento, metronomo, instrumento, musica.batida, musica.formula, musica.transposicao, segPorTempo, modoRepeticao, totalTempos, posNoCicloDe, indicePorTempos]);
+
+  useEffect(() => {
+    if (!acompanhamento) return;
+    const cifras: string[] = Array.from(new Set<string>(itens.map((i) => transporCifra(i.compasso.acorde, musica.transposicao))));
+    const acordes = cifras
+      .map((cifra) => parseAcorde(cifra))
+      .filter((info): info is AcordeInfo => Boolean(info))
+      .map((info) => midisDoAcorde(info));
+    if (acordes.length) void prepararAmostrasBatida(acordes, instrumento);
+  }, [itens, acompanhamento, instrumento, musica.transposicao]);
 
   const tocarApp = () => {
     if (tocandoApp) {
@@ -314,15 +380,18 @@ export default function TocarJunto() {
       return;
     }
     pararTudo();
+    audicaoPadraoRef.current += 1;
+    setOuvindoPadrao(false);
     ultimoCompassoRef.current = -1;
     ultimoTempoRef.current = -999;
+    ultimaSubAgendadaRef.current = Math.floor(Math.max(0, posTempos) * 2) - 1;
     const inicio = posTempos > 0 ? posTempos : 0;
     const comContagem = contagem && inicio === 0;
     inicioAppRef.current = { real: performance.now(), pos: comContagem ? -musica.formula : inicio };
     setPosTempos(comContagem ? -musica.formula : inicio);
     setTocandoApp(true);
   };
-  const pararApp = () => { setTocandoApp(false); setPosTempos(0); pararTudo(); };
+  const pararApp = () => { setTocandoApp(false); setPosTempos(0); ultimaSubAgendadaRef.current = -999; pararTudo(); };
 
   // ---- Video original do YouTube ----
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -678,6 +747,44 @@ export default function TocarJunto() {
   const infoProxima = cifraProxima ? parseAcorde(cifraProxima) : null;
   const formaAtual = cifraAtual ? transporCifra(cifraAtual, -musica.capo) : '';
   const formaProxima = cifraProxima ? transporCifra(cifraProxima, -musica.capo) : '';
+  // Audicao curta do padrao no acorde atual, dois compassos, para o aluno
+  // ouvir a levada antes de tocar junto. Nao mexe no video nem na grade.
+  const ouvirPadrao = async () => {
+    if (ouvindoPadrao) {
+      audicaoPadraoRef.current += 1;
+      setOuvindoPadrao(false);
+      pararTudo();
+      return;
+    }
+    if (!infoAtual || tocandoApp) return;
+    const token = audicaoPadraoRef.current + 1;
+    audicaoPadraoRef.current = token;
+    pararTudo();
+    setOuvindoPadrao(true);
+    const midis = midisDoAcorde(infoAtual);
+    await prepararAmostrasBatida([midis], instrumento);
+    if (audicaoPadraoRef.current !== token) return;
+    const subSeg = segPorTempo / 2;
+    const totalSubs = musica.batida.length * 2;
+    for (let sub = 0; sub < totalSubs; sub++) {
+      const indicePadrao = sub % musica.batida.length;
+      const tipo = musica.batida[indicePadrao];
+      if (tipo === 'pausa') continue;
+      const intensidade = indicePadrao === 0 ? 1
+        : indicePadrao === musica.formula ? 0.88
+        : indicePadrao % 2 === 0 ? 0.78 : 0.66;
+      void tocarBatida(midis, instrumento, tipo, {
+        atrasoSeg: 0.06 + sub * subSeg,
+        duracaoSeg: subSeg * 1.9,
+        intensidade,
+        direcaoFantasma: indicePadrao % 2 === 0 ? 'baixo' : 'cima',
+      });
+    }
+    window.setTimeout(() => {
+      if (audicaoPadraoRef.current === token) setOuvindoPadrao(false);
+    }, (0.06 + totalSubs * subSeg + 0.4) * 1000);
+  };
+
   const posAtualTempos = modo === 'video' ? posTemposVideo : posTempos;
   const posAtualNoCiclo = posAtualTempos - cicloAtual * totalTempos;
   const subdivisaoAtual = ((Math.floor(posAtualTempos * 2) % musica.batida.length) + musica.batida.length) % musica.batida.length;
@@ -1033,7 +1140,7 @@ export default function TocarJunto() {
                   onClick={() => {
                     voltarAoCompassoAtual();
                     if (modo === 'video') buscarVideo(inicioSegItem(idx, ciclo));
-                    else { const destino = ciclo * totalTempos + item.inicioTempos; setPosTempos(destino); inicioAppRef.current = { real: performance.now(), pos: destino }; ultimoCompassoRef.current = -1; }
+                    else { const destino = ciclo * totalTempos + item.inicioTempos; setPosTempos(destino); inicioAppRef.current = { real: performance.now(), pos: destino }; ultimoCompassoRef.current = -1; ultimaSubAgendadaRef.current = -999; pararTudo(); }
                   }}
                   className={`relative min-w-[76px] shrink-0 overflow-hidden rounded-xl border px-2 py-2 text-left transition ${ativo ? 'border-white bg-brand-gradient text-white shadow-lg scale-[1.03]' : proximo ? 'border-brand-vibe/70 bg-white/10 text-gray-100' : 'border-white/10 bg-white/5 text-gray-200'}`}
                   title={modo === 'video' ? 'Toque para pular o vídeo para este compasso' : 'Toque para ir a este compasso'}
@@ -1081,21 +1188,31 @@ export default function TocarJunto() {
               <button className={`${botao} bg-white/10 text-gray-200`} onClick={() => setMusica((m) => ({ ...m, batida: Array.from({ length: m.formula * 2 }, (_, i) => i % 2 === 0 ? 'baixo' : 'pausa') }))}>Só baixo</button>
               <button className={`${botao} bg-white/10 text-gray-200`} onClick={() => setMusica((m) => ({ ...m, batida: Array.from({ length: m.formula * 2 }, (_, i) => i % 2 === 0 ? 'baixo' : 'cima') }))}>Baixo e cima</button>
               <button className={`${botao} bg-white/10 text-gray-200`} onClick={() => setMusica((m) => ({ ...m, batida: batidaPadrao(m.formula) }))}>Padrão pop</button>
+              <button className={`${botao} bg-white/10 text-gray-200`} onClick={() => setMusica((m) => ({ ...m, batida: batidaComFantasmas(m.formula) }))}>Com fantasmas</button>
+              <button className={`${botao} bg-white/10 text-gray-200`} onClick={() => setMusica((m) => ({ ...m, batida: batidaBalada(m.formula) }))}>Balada</button>
+              <button className={`${botao} ${ouvindoPadrao ? 'bg-brand-gradient text-white' : 'bg-white/10 text-gray-200'}`} onClick={() => void ouvirPadrao()} disabled={tocandoApp}>
+                {ouvindoPadrao ? 'Parar' : 'Ouvir o padrão'}
+              </button>
             </div>
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {musica.batida.map((b, i) => (
               <button
                 key={i}
-                aria-label={`Batida ${i + 1}: ${b}. Toque para trocar.`}
-                onClick={() => setMusica((m) => ({ ...m, batida: m.batida.map((x, j) => j === i ? (x === 'baixo' ? 'cima' : x === 'cima' ? 'pausa' : 'baixo') : x) }))}
-                className={`flex h-12 w-10 items-center justify-center rounded-xl text-2xl font-black transition ${tocando && i === subdivisaoAtual ? 'bg-brand-gradient text-white scale-110 shadow-lg' : 'bg-white/5 text-gray-300'}`}
+                aria-label={`Batida ${i + 1}: ${ROTULO_BATIDA[b]}. Toque para trocar.`}
+                title={ROTULO_BATIDA[b]}
+                onClick={() => setMusica((m) => ({ ...m, batida: m.batida.map((x, j) => j === i ? proximaBatida(x) : x) }))}
+                className={`flex h-12 w-10 items-center justify-center rounded-xl font-black transition ${b === 'fantasma' ? 'text-lg' : 'text-2xl'} ${tocando && i === subdivisaoAtual ? 'bg-brand-gradient text-white scale-110 shadow-lg' : b === 'fantasma' ? 'bg-white/10 text-amber-200' : 'bg-white/5 text-gray-300'}`}
               >
-                {b === 'baixo' ? '↓' : b === 'cima' ? '↑' : '·'}
+                {b === 'baixo' ? '↓' : b === 'cima' ? '↑' : b === 'fantasma' ? (i % 2 === 0 ? 'x↓' : 'x↑') : '·'}
               </button>
             ))}
           </div>
-          <p className="mt-1 text-xs text-gray-400">Toque numa seta para trocar entre baixo, cima e pausa.</p>
+          <p className="mt-1 text-xs text-gray-400">
+            Toque numa casa para trocar: ↓ mão desce, ↑ mão sobe, x fantasma abafada, · pausa.
+            A mão continua alternando mesmo na pausa e na fantasma. No acompanhamento do app,
+            cada casa toca no seu tempo, com a descida cheia, a subida mais leve e a fantasma percussiva.
+          </p>
         </div>
 
         {/* Diagramas atual e proximo */}
@@ -1130,7 +1247,7 @@ export default function TocarJunto() {
             )}
             <input type="range" min={0} max={Math.max(1, totalTempos)} step={0.1} value={Math.max(0, posAppNoCiclo)}
               className="w-full accent-[#FF00BC]" aria-label="Posição na música"
-              onChange={(e) => { const v = cicloDe(posTempos) * totalTempos + Number(e.target.value); setPosTempos(v); inicioAppRef.current = { real: performance.now(), pos: v }; ultimoCompassoRef.current = -1; }} />
+              onChange={(e) => { const v = cicloDe(posTempos) * totalTempos + Number(e.target.value); setPosTempos(v); inicioAppRef.current = { real: performance.now(), pos: v }; ultimoCompassoRef.current = -1; ultimaSubAgendadaRef.current = -999; pararTudo(); }} />
             <div className="flex flex-wrap gap-4 text-sm text-gray-200">
               <label className="flex items-center gap-2"><input type="checkbox" checked={acompanhamento} onChange={(e) => setAcompanhamento(e.target.checked)} className="accent-[#FF00BC]" /> Acompanhamento</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={metronomo} onChange={(e) => setMetronomo(e.target.checked)} className="accent-[#FF00BC]" /> Metrônomo</label>

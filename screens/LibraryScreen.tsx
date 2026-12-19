@@ -757,7 +757,7 @@ footer img { width: 34px; height: 34px; object-fit: contain; }
 <header><img src="${window.location.origin}/logo-vqc-simbolo.svg" alt="Academia Voz que Conquista"><div><div class="marca">Academia Voz que Conquista · Teoria Musical</div><div><b>Entenda. Toque. Conquiste.</b></div></div></header>
 <h1>${titulo}</h1><p class="sub">${subtitulo}</p>
 ${corpo}
-<footer><img src="${window.location.origin}/logo-vqc-simbolo.svg" alt=""><div>Desenvolvido por Will (Wilson Claudiano)</div><div>Versão 1.16 · Atualizado em 19 de dezembro de 2026</div></footer>
+<footer><img src="${window.location.origin}/logo-vqc-simbolo.svg" alt=""><div>Desenvolvido por Will (Wilson Claudiano)</div><div>Versão 1.17 · Atualizado em 19 de dezembro de 2026</div></footer>
 <script>window.onload = () => setTimeout(() => window.print(), 350);</` + `script></body></html>`;
     const url = URL.createObjectURL(new Blob([doc], { type: 'text/html' }));
     const janela = window.open(url, '_blank');
@@ -1487,7 +1487,7 @@ ${corpo}
               <div className="pt-6 pb-2 text-center">
                 <img src="/logo-vqc-simbolo.svg" alt="Academia Voz que Conquista" className="w-8 h-8 object-contain mx-auto mb-2" />
                 <p className="text-[11px] text-gray-500">Desenvolvido por Will (Wilson Claudiano)</p>
-                <p className="text-[11px] text-gray-600">Versão 1.16 · Atualizado em 19 de dezembro de 2026</p>
+                <p className="text-[11px] text-gray-600">Versão 1.17 · Atualizado em 19 de dezembro de 2026</p>
               </div>
             )}
           </>
