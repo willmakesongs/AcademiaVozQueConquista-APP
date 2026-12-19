@@ -1,6 +1,5 @@
 
 import React, { useState } from 'react';
-import { GoogleGenAI } from "@google/genai";
 import { Sparkles, Send, AlertCircle, CheckCircle2, Info, Music, ChevronRight, Binary } from 'lucide-react';
 
 interface AnalysisResult {
@@ -20,68 +19,36 @@ const HarmonicAnalyzer: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const systemInstruction = `Você é um motor harmônico profissional para um APP de Dicionário de Acordes baseado no sistema CAGED.
-
-OBJETIVO:
-Adicionar e reconhecer qualidades de acordes de forma correta, musical e didática, SEM gerar acordes inválidos.
-
-REGRAS GERAIS (OBRIGATÓRIAS):
-1. Trabalhe sempre a partir da TÔNICA do acorde.
-2. Todos os acordes devem ser construídos por INTERVALOS relativos à tônica.
-3. Nunca invente extensões, baixos ou acidentes não solicitados.
-4. Se a combinação for inválida, retorne observação de erro.
-5. Slash chords só podem ser gerados se o baixo NÃO for a tônica.
-6. Cm7(b5) e C°7 são acordes DIFERENTES.
-7. Priorize a nomenclatura mais usada na música popular brasileira e internacional.
-
-QUALIDADES SUPORTADAS PARA ANÁLISE:
-- TRÍADES: Maior, Menor, Diminuta, Aumentada.
-- SÉTIMAS: 7M, 7, m7, m7(b5), Dim7.
-- SUSPENSOS: Sus2, Sus4.
-- SEXTAS: 6, m6.
-- NONAS: 9, maj9, m9.
-- ADD: add9, add4.
-- POWER CHORDS: 5.
-
-FORMATO DE SAÍDA (JSON OBRIGATÓRIO):
-{
-  "tonica": "",
-  "tipo_triada": "",
-  "tipo_tetrade": null,
-  "notas_base": [],
-  "tensoes": [],
-  "baixo": null,
-  "enarmonias_possiveis": [],
-  "observacoes": ""
-}`;
-
   const analyzeChord = async () => {
     if (!input.trim()) return;
-    setIsLoading(true);
-    setError(null);
-    setAnalysis(null);
-
+    setIsLoading(true); setError(null); setAnalysis(null);
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: `Analise a cifra musical abaixo aplicando as REGRAS OBRIGATÓRIAS.
- CIFRA A ANALISAR: ${input}`,
-        config: {
-          systemInstruction: systemInstruction,
-          temperature: 0.1,
-          responseMimeType: "application/json"
-        },
+      // Análise determinística local, sem chave de IA no navegador.
+      // Para análise completa, o aluno usa o Assistente de Harmonia (Edge Function).
+      const cifra = input.trim();
+      const m = cifra.match(/^([A-G])([#b]?)(.*)$/);
+      if (!m) throw new Error('cifra inválida');
+      const notas = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+      const base: Record<string,number> = {C:0,D:2,E:4,F:5,G:7,A:9,B:11};
+      const root = (base[m[1]] + (m[2]==='#'?1:m[2]==='b'?-1:0) + 12) % 12;
+      const qual = m[3] || '';
+      const menor = /^m(?!aj)/.test(qual);
+      const intervalos = menor ? [0,3,7] : [0,4,7];
+      if (/7M|maj7/.test(qual)) intervalos.push(11);
+      else if (/7/.test(qual)) intervalos.push(menor?10:10);
+      if (/b5/.test(qual)) intervalos[2]=6;
+      if (/9/.test(qual)) intervalos.push(14);
+      setAnalysis({
+        tonica: notas[root],
+        tipo_triada: menor ? 'Menor' : 'Maior',
+        tipo_tetrade: intervalos.length>3 ? qual : null,
+        notas_base: intervalos.map(i=>notas[(root+i)%12]),
+        tensoes: [], baixo: cifra.includes('/') ? cifra.split('/')[1] : null,
+        enarmonias_possiveis: [],
+        observacoes: 'Leitura rápida local. Para análise completa com funções e substituições, use o Assistente de Harmonia na área IA.'
       });
-
-      const result = JSON.parse(response.text || "{}");
-      setAnalysis(result);
-    } catch (err) {
-      setError("Erro na análise. Certifique-se de usar uma cifra válida.");
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
+    } catch { setError("Erro na análise. Certifique-se de usar uma cifra válida."); }
+    finally { setIsLoading(false); }
   };
 
   return (

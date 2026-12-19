@@ -6,6 +6,7 @@ import { Logo } from '../components/Logo';
 
 interface Props {
     onBack: () => void;
+    onOpenHarmonia?: () => void;
 }
 
 interface Message {
@@ -20,7 +21,7 @@ interface Message {
 let cachedMessages: Message[] | null = null;
 let cachedUserId: string | null = null;
 
-export const ChatScreen: React.FC<Props> = ({ onBack }) => {
+export const ChatScreen: React.FC<Props> = ({ onBack, onOpenHarmonia }) => {
     const { user } = useAuth();
 
     const [messages, setMessages] = useState<Message[]>(() => {
@@ -187,6 +188,12 @@ export const ChatScreen: React.FC<Props> = ({ onBack }) => {
                 </div>
             </div>
 
+            {onOpenHarmonia && (
+                <div className="px-6 pb-3 bg-[#101622]/95 z-20 flex gap-2 p-1 mx-6 mb-2 bg-black/20 rounded-xl">
+                    <button className="flex-1 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest bg-brand-gradient text-white">Lorena IA Mentora</button>
+                    <button onClick={onOpenHarmonia} className="flex-1 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest text-gray-400">Assistente de Harmonia</button>
+                </div>
+            )}
             <div className="flex-1 overflow-y-auto p-4 space-y-6 hide-scrollbar" ref={scrollRef}>
                 {messages.map((msg) => (
                     <div key={msg.id} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'} animate-in fade-in slide-in-from-bottom-2`}>

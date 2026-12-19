@@ -8,6 +8,7 @@ import { usePlayback } from '../contexts/PlaybackContext';
 import { RepertoireView } from '../components/RepertoireView';
 import { RoutineView } from '../components/RoutineView';
 import { VocalAnalyzer } from '../components/VocalAnalyzer';
+import { praticaDoModulo } from '../components/harmonia/praticaPorModulo';
 
 interface Props {
   onNavigate: (screen: Screen) => void;
@@ -17,6 +18,7 @@ interface Props {
   onSaveScrollY: (y: number) => void;
   activeCourseSlug: string | null;
   onActiveCourseSlugChange: (slug: string | null) => void;
+  onOpenHarmonia?: (opts?: { question?: string; tool?: string }) => void;
 }
 
 export const LibraryScreen: React.FC<Props> = ({
@@ -27,7 +29,8 @@ export const LibraryScreen: React.FC<Props> = ({
   initialScrollY,
   onSaveScrollY,
   activeCourseSlug,
-  onActiveCourseSlugChange: setActiveCourseSlug
+  onActiveCourseSlugChange: setActiveCourseSlug,
+  onOpenHarmonia
 }) => {
   const { user, updateGamification } = useAuth(); // Auth context for guest check
 
@@ -882,14 +885,14 @@ export const LibraryScreen: React.FC<Props> = ({
       <header className="pb-4 px-6 sticky top-0 bg-[#101622]/95 backdrop-blur-md z-20 border-b border-white/5 shadow-lg" style={{ paddingTop: 'calc(2rem + env(safe-area-inset-top))' }}>
         <div className="flex justify-between items-center mb-4">
           <div className="flex items-center gap-2">
-            <span className="text-xl">🎓</span>
+            {activeCourseSlug === 'teoria_musical' ? <img src="/logo-vqc-simbolo.png" alt="Academia Voz que Conquista" className="w-9 h-9 object-contain" /> : <span className="text-xl">🎓</span>}
             <div>
               <h2 className="text-lg font-black text-white uppercase tracking-tighter">
                 {activeCourse?.nome || 'Academia'}
               </h2>
               <div className="flex items-center gap-2">
                 <div className="w-24 h-1.5 bg-white/5 rounded-full overflow-hidden">
-                  <div className="h-full bg-[#0081FF] transition-all duration-1000" style={{ width: `${progress}%` }}></div>
+                  <div className={`h-full transition-all duration-1000 ${activeCourseSlug === 'teoria_musical' ? 'bg-brand-gradient' : 'bg-[#0081FF]'}`} style={{ width: `${progress}%` }}></div>
                 </div>
                 <span className="text-[10px] font-bold text-gray-500">{progress}%</span>
               </div>
@@ -966,6 +969,22 @@ export const LibraryScreen: React.FC<Props> = ({
                   <div className="px-3 py-1 bg-white/20 rounded-lg text-white font-black text-[9px] uppercase tracking-widest">
                     Continuar de onde parei
                   </div>
+                </div>
+              </div>
+            )}
+
+            {activeCourseSlug === 'teoria_musical' && onOpenHarmonia && (
+              <div className="bg-[#1A202C] border border-[#6F4CE7]/40 p-5 rounded-2xl mb-4">
+                <div className="flex items-center gap-3 mb-2">
+                  <img src="/logo-vqc-simbolo.png" alt="Academia Voz que Conquista" className="w-10 h-10 object-contain" />
+                  <div>
+                    <h4 className="text-white font-black leading-tight">Assistente de Harmonia</h4>
+                    <p className="text-xs"><span className="text-[#0081FF] font-bold">Entenda.</span> <span className="text-[#6F4CE7] font-bold">Toque.</span> <span className="text-[#FF00BC] font-bold">Conquiste.</span></p>
+                  </div>
+                </div>
+                <div className="flex gap-2 mt-3">
+                  <button onClick={() => onOpenHarmonia()} className="flex-1 py-3 rounded-xl bg-brand-gradient text-white text-xs font-black uppercase tracking-widest active:scale-95 transition-all">Perguntar</button>
+                  <button onClick={() => onOpenHarmonia({ tool: 'campo' })} className="flex-1 py-3 rounded-xl bg-white/5 border border-white/10 text-white text-xs font-black uppercase tracking-widest active:scale-95 transition-all">Ferramentas</button>
                 </div>
               </div>
             )}
@@ -1085,6 +1104,15 @@ export const LibraryScreen: React.FC<Props> = ({
                                     </div>
                                   ))}
                                 </div>
+                                {activeCourseSlug === 'teoria_musical' && onOpenHarmonia && (() => { const pr = praticaDoModulo(module.number, module.title); return (
+                                  <div className="mt-4 p-4 rounded-xl bg-black/20 border border-white/5">
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Praticar agora</p>
+                                    <p className="text-sm text-gray-300 mb-3">{pr.rotulo}</p>
+                                    <div className="flex gap-2">
+                                      <button onClick={() => onOpenHarmonia({ tool: pr.ferramenta })} className="flex-1 py-2.5 rounded-lg bg-brand-gradient text-white text-[11px] font-black uppercase tracking-widest active:scale-95 transition-all">Praticar</button>
+                                      <button onClick={() => onOpenHarmonia({ question: pr.pergunta })} className="flex-1 py-2.5 rounded-lg bg-white/5 border border-white/10 text-white text-[11px] font-black uppercase tracking-widest active:scale-95 transition-all">Perguntar ao assistente</button>
+                                    </div>
+                                  </div> ); })()}
                               </div>
                             </div>
                           </div>
@@ -1095,6 +1123,13 @@ export const LibraryScreen: React.FC<Props> = ({
                 ));
               })()}
             </div>
+            {activeCourseSlug === 'teoria_musical' && (
+              <div className="pt-6 pb-2 text-center">
+                <img src="/logo-vqc-simbolo.png" alt="Academia Voz que Conquista" className="w-8 h-8 object-contain mx-auto mb-2" />
+                <p className="text-[11px] text-gray-500">Desenvolvido por Will (Wilson Claudiano)</p>
+                <p className="text-[11px] text-gray-600">Versão 1.7 · Atualizado em 19 de dezembro de 2026</p>
+              </div>
+            )}
           </>
         ) : (
           <RoutineView onNavigate={onNavigate} />
