@@ -3,6 +3,8 @@ import type { AcordeInfo, InstrumentoOuvir } from '../../services/harmonia/teori
 import { formasCAGED, midisDoAcorde, montarAcorde, nomeNota, parseAcorde } from '../../services/harmonia/teoria';
 import { pararTudo, tocarAcordeContinuo, tocarClique } from '../../services/harmonia/audio';
 import { askHarmonia } from '../../services/harmonia/api';
+import { carregarBiblioteca, publicarNaBiblioteca } from '../../services/harmonia/biblioteca';
+import type { MusicaBiblioteca, PapelBiblioteca } from '../../services/harmonia/biblioteca';
 import TecladoPiano from './TecladoPiano';
 
 // Tocar junto: editor de progressao com acompanhamento do app e modo
@@ -32,6 +34,10 @@ type ModoRepeticao = 'ciclo' | 'completa';
 interface Musica {
   id: string;
   titulo: string;
+  artista?: string;
+  /** Id na biblioteca compartilhada, quando veio de la ou foi publicada. */
+  bibliotecaId?: string;
+  calibradoPorNome?: string;
   bpm: number;
   formula: number;
   partes: Parte[];
@@ -56,7 +62,9 @@ function batidaPadrao(formula: number): Batida[] {
 
 const MUSICA_EXEMPLO: Musica = {
   id: 'wicked-game-exemplo',
-  titulo: 'Wicked Game, Chris Isaak',
+  titulo: 'Wicked Game',
+  artista: 'Chris Isaak',
+  calibradoPorNome: 'Will (Wilson Claudiano)',
   bpm: 113,
   formula: 4,
   partes: [
@@ -181,7 +189,25 @@ export default function TocarJunto() {
   const [progressaoTexto, setProgressaoTexto] = useState('');
   const [parteAlvoId, setParteAlvoId] = useState(MUSICA_EXEMPLO.partes[0].id);
   const [editandoId, setEditandoId] = useState<string | null>(null);
+  // Biblioteca calibrada compartilhada: professor publica, aluno abre pronta.
+  const [biblioteca, setBiblioteca] = useState<MusicaBiblioteca[]>([]);
+  const [bibliotecaCompartilhada, setBibliotecaCompartilhada] = useState(false);
+  const [papelBiblioteca, setPapelBiblioteca] = useState<PapelBiblioteca | null>(null);
+  const [buscaBiblioteca, setBuscaBiblioteca] = useState('');
+  const [publicando, setPublicando] = useState(false);
+  const [marcadoEm, setMarcadoEm] = useState<number | null>(null);
   const [edicaoTexto, setEdicaoTexto] = useState('');
+
+  useEffect(() => {
+    let vivo = true;
+    void carregarBiblioteca().then((r) => {
+      if (!vivo) return;
+      setBiblioteca(r.musicas);
+      setBibliotecaCompartilhada(r.compartilhada);
+      setPapelBiblioteca(r.papel);
+    });
+    return () => { vivo = false; };
+  }, []);
 
   const segPorTempo = 60 / Math.max(30, musica.bpm);
   const modoRepeticao: ModoRepeticao = musica.modoRepeticao ?? 'ciclo';
@@ -456,6 +482,97 @@ export default function TocarJunto() {
     const achada = salvas.find((s) => s.id === id);
     if (achada) { setMusica(achada); setParteAlvoId(achada.partes[0]?.id ?? ''); setAviso(''); }
   };
+  // ---- Biblioteca calibrada compartilhada ----
+  const exemploBiblioteca: MusicaBiblioteca = {
+    id: MUSICA_EXEMPLO.id,
+    titulo: MUSICA_EXEMPLO.titulo,
+    artista: MUSICA_EXEMPLO.artista,
+    videoId: MUSICA_EXEMPLO.videoId,
+    videoUrl: MUSICA_EXEMPLO.videoUrl,
+    modoRepeticao: 'ciclo',
+    bpm: MUSICA_EXEMPLO.bpm,
+    formula: MUSICA_EXEMPLO.formula,
+    capo: MUSICA_EXEMPLO.capo,
+    transposicao: MUSICA_EXEMPLO.transposicao,
+    offsetSeg: MUSICA_EXEMPLO.offsetSeg,
+    batida: MUSICA_EXEMPLO.batida,
+    partes: MUSICA_EXEMPLO.partes,
+    tom: MUSICA_EXEMPLO.tom,
+    calibradoPorNome: MUSICA_EXEMPLO.calibradoPorNome,
+    origem: 'local',
+  };
+  const listaBiblioteca = bibliotecaCompartilhada && biblioteca.length
+    ? biblioteca
+    : [exemploBiblioteca, ...biblioteca.filter((b) => b.id !== exemploBiblioteca.id)];
+  const bibliotecaFiltrada = listaBiblioteca.filter((b) => {
+    const q = buscaBiblioteca.trim().toLowerCase();
+    return !q || `${b.titulo} ${b.artista ?? ''}`.toLowerCase().includes(q);
+  });
+
+  const abrirDaBiblioteca = (b: MusicaBiblioteca) => {
+    const partes = (Array.isArray(b.partes) ? b.partes : []) as Parte[];
+    if (!partes.length) { setAviso('Esta música da biblioteca está sem grade. Avise o professor.'); return; }
+    setMusica({
+      id: b.id,
+      bibliotecaId: b.origem === 'compartilhada' ? b.id : undefined,
+      titulo: b.titulo,
+      artista: b.artista,
+      calibradoPorNome: b.calibradoPorNome,
+      bpm: b.bpm,
+      formula: b.formula,
+      partes,
+      videoId: b.videoId,
+      videoUrl: b.videoUrl,
+      tom: b.tom,
+      fonte: b.fonte,
+      capo: b.capo,
+      transposicao: b.transposicao,
+      offsetSeg: b.offsetSeg,
+      batida: (b.batida?.length ? b.batida : batidaPadrao(b.formula)) as Batida[],
+      modoRepeticao: b.modoRepeticao,
+    });
+    setParteAlvoId(partes[0]?.id ?? '');
+    setModo(b.videoId ? 'video' : 'app');
+    setAviso(`"${b.titulo}" aberta da biblioteca, já calibrada${b.calibradoPorNome ? ` por ${b.calibradoPorNome}` : ''}. É só apertar o play.`);
+  };
+
+  const publicarBiblioteca = async () => {
+    setPublicando(true);
+    try {
+      const r = await publicarNaBiblioteca({
+        id: musica.bibliotecaId ?? musica.id,
+        titulo: musica.titulo,
+        artista: musica.artista,
+        videoId: musica.videoId,
+        videoUrl: musica.videoUrl,
+        modoRepeticao,
+        bpm: musica.bpm,
+        formula: musica.formula,
+        capo: musica.capo,
+        transposicao: musica.transposicao,
+        offsetSeg: musica.offsetSeg,
+        batida: musica.batida,
+        partes: musica.partes,
+        tom: musica.tom,
+        fonte: musica.fonte,
+        calibradoPorNome: papelBiblioteca?.nome || musica.calibradoPorNome,
+      });
+      if (r.ok && r.compartilhada && r.id) {
+        setMusica((m) => ({ ...m, bibliotecaId: r.id }));
+        const recarregada = await carregarBiblioteca();
+        setBiblioteca(recarregada.musicas);
+        setBibliotecaCompartilhada(recarregada.compartilhada);
+        setPapelBiblioteca(recarregada.papel);
+      } else if (!r.compartilhada) {
+        // Sem tabela ainda: guarda no aparelho, sem fingir compartilhado.
+        salvarMusica();
+      }
+      setAviso(r.mensagem);
+    } finally {
+      setPublicando(false);
+    }
+  };
+
   const novaMusica = () => {
     const parte: Parte = { id: novoId(), nome: 'Parte 1', compassos: [comp('C'), comp('G'), comp('Am'), comp('F')] };
     setMusica({ id: novoId(), titulo: 'Nova música', bpm: 90, formula: 4, partes: [parte], capo: 0, transposicao: 0, offsetSeg: 0, batida: batidaPadrao(4), modoRepeticao: 'completa' });
@@ -637,6 +754,21 @@ export default function TocarJunto() {
     centrarMarcador(true);
   };
 
+  // Marcar o tempo 1 sem pausar o video: registra o segundo exato do
+  // video neste instante como tempo 1 do compasso atual, a grade se
+  // reposiciona na hora e o som continua. Botao grande ao lado do play,
+  // para alcancar com o polegar sem rolar a tela.
+  const marcarTempo1 = () => {
+    const base = itemAtual ? (cicloAtual * totalTempos + itemAtual.inicioTempos) * segPorTempo : 0;
+    const novoOffset = Math.round((posVideo - base) * 100) / 100;
+    setMusica((m) => ({ ...m, offsetSeg: novoOffset }));
+    setMarcadoEm(posVideo);
+    setAviso(`Tempo 1 marcado em ${formatarTempo(posVideo)} do vídeo, sem pausar. Salve a música ou publique na biblioteca para guardar a calibração.`);
+    window.setTimeout(() => setMarcadoEm(null), 2500);
+  };
+  const ajustarOffset = (d: number) =>
+    setMusica((m) => ({ ...m, offsetSeg: Math.round((m.offsetSeg + d) * 100) / 100 }));
+
   const botao = 'rounded-xl px-3 py-2 text-sm font-semibold transition';
   const campo = 'rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-sm text-white outline-none focus:border-brand-vibe';
 
@@ -713,6 +845,52 @@ export default function TocarJunto() {
       )}
       {aviso && <p className="rounded-xl border border-brand-vibe/40 bg-brand-vibe/10 px-3 py-2 text-sm text-gray-100">{aviso}</p>}
 
+      {/* Biblioteca calibrada compartilhada da academia */}
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
+        <p className="text-sm font-semibold text-white">Biblioteca da academia</p>
+        <p className="text-xs text-gray-400">
+          Músicas calibradas pelo professor, prontas para tocar com a sincronia certa.
+          {bibliotecaCompartilhada
+            ? ' Biblioteca compartilhada ativa para todos os alunos.'
+            : ' Por enquanto em modo local de demonstração: a biblioteca compartilhada entra para todos os alunos quando a tabela for aplicada no banco.'}
+        </p>
+        <input value={buscaBiblioteca} onChange={(e) => setBuscaBiblioteca(e.target.value)}
+          placeholder="Buscar música na biblioteca" className={`${campo} w-full`} aria-label="Buscar música na biblioteca" />
+        <div className="space-y-1.5">
+          {bibliotecaFiltrada.map((b) => (
+            <button key={b.id} onClick={() => abrirDaBiblioteca(b)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2.5 text-left transition hover:bg-white/10">
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold text-white">
+                  {b.titulo}{b.artista ? `, ${b.artista}` : ''}
+                </span>
+                <span className="block text-xs text-gray-400">
+                  {b.modoRepeticao === 'ciclo' ? 'Repetir o ciclo' : 'Música completa'} · {b.bpm} BPM
+                  {b.capo > 0 ? ` · capo casa ${b.capo}` : ''}
+                  {b.calibradoPorNome ? ` · calibrada por ${b.calibradoPorNome}` : ''}
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full bg-brand-gradient px-3 py-1 text-xs font-bold text-white">Tocar</span>
+            </button>
+          ))}
+          {bibliotecaFiltrada.length === 0 && (
+            <p className="text-xs text-gray-400">Nenhuma música encontrada com essa busca.</p>
+          )}
+        </div>
+        {papelBiblioteca?.podePublicar ? (
+          <button onClick={publicarBiblioteca} disabled={publicando}
+            className={`${botao} w-full bg-brand-gradient py-2.5 text-white disabled:opacity-50`}>
+            {publicando ? 'Publicando…' : musica.bibliotecaId
+              ? 'Atualizar esta música na biblioteca'
+              : 'Publicar esta música calibrada na biblioteca'}
+          </button>
+        ) : (
+          <p className="text-xs text-gray-500">
+            Quem publica e atualiza a biblioteca é o professor. Você abre a música e toca, já calibrada.
+          </p>
+        )}
+      </div>
+
       <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
         <label className="text-sm font-semibold text-white" htmlFor="link-youtube-tocar">Link do YouTube para gerar a cifra</label>
         <div className="flex gap-2">
@@ -755,6 +933,21 @@ export default function TocarJunto() {
                 Ativar o som
               </button>
             )}
+          </div>
+          {/* Calibrar sem sair da area do play, alcancavel com o polegar */}
+          <button onClick={marcarTempo1} aria-live="polite"
+            className={`w-full rounded-2xl px-4 py-3.5 text-base font-bold text-white shadow-lg transition ${marcadoEm !== null ? 'bg-emerald-500' : 'bg-brand-gradient'}`}>
+            {marcadoEm !== null
+              ? `Tempo 1 marcado em ${formatarTempo(marcadoEm)} ✓`
+              : 'Marcar o tempo 1 agora'}
+          </button>
+          <div className="flex items-center gap-1.5" aria-label="Ajuste fino da sincronização">
+            <span className="text-xs text-gray-400">Ajuste fino:</span>
+            {[-0.5, -0.1, 0.1, 0.5].map((d) => (
+              <button key={d} className={`${botao} flex-1 bg-white/10 text-white`} onClick={() => ajustarOffset(d)}>
+                {d > 0 ? `+${String(d).replace('.', ',')}s` : `${String(d).replace('.', ',')}s`}
+              </button>
+            ))}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm text-gray-200">
             <label className="flex items-center gap-2">
@@ -998,17 +1191,12 @@ export default function TocarJunto() {
             A sincronização inicial é estimada. O professor calibra uma vez, salva a música, e para o aluno fica exata.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <button className={`${botao} bg-brand-gradient text-white`}
-              onClick={() => {
-                const base = itemAtual ? (cicloAtual * totalTempos + itemAtual.inicioTempos) * segPorTempo : 0;
-                setMusica((m) => ({ ...m, offsetSeg: Math.round((posVideo - base) * 100) / 100 }));
-                setAviso('Tempo 1 marcado neste ponto do vídeo. Salve a música para guardar a calibração.');
-              }}>
+            <button className={`${botao} bg-brand-gradient text-white`} onClick={marcarTempo1}>
               Marcar o tempo 1 agora
             </button>
             {[-0.5, -0.1, 0.1, 0.5].map((d) => (
               <button key={d} className={`${botao} bg-white/10 text-white`}
-                onClick={() => setMusica((m) => ({ ...m, offsetSeg: Math.round((m.offsetSeg + d) * 100) / 100 }))}>
+                onClick={() => ajustarOffset(d)}>
                 {d > 0 ? `+${String(d).replace('.', ',')}s` : `${String(d).replace('.', ',')}s`}
               </button>
             ))}
