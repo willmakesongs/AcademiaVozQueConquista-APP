@@ -9,6 +9,7 @@ import { RepertoireView } from '../components/RepertoireView';
 import { RoutineView } from '../components/RoutineView';
 import { VocalAnalyzer } from '../components/VocalAnalyzer';
 import { praticaDoModulo } from '../components/harmonia/praticaPorModulo';
+import { NIVEIS_TEORIA, nivelDoModulo, carregarEntendi, salvarEntendi, carregarLiberacoes, salvarLiberacao, tentarBuscarProgressoRemoto, tentarSincronizarEntendi, tentarBuscarLiberacoesRemotas, tentarSincronizarLiberacao, MapaEntendi, MapaLiberacoes } from '../services/teoria/trilha';
 
 interface Props {
   onNavigate: (screen: Screen) => void;
@@ -57,6 +58,13 @@ export const LibraryScreen: React.FC<Props> = ({
   const [checklistState, setChecklistState] = useState<Record<string, boolean>>({});
   const [showCritiqueModal, setShowCritiqueModal] = useState(false);
   const [critiqueType, setCritiqueType] = useState<'oratoria' | 'canto'>('oratoria');
+  // Trilha da Teoria Musical: Entendi por aluno e liberacao de nivel pelo professor
+  const [entendi, setEntendi] = useState<MapaEntendi>({});
+  const [liberacoes, setLiberacoes] = useState<MapaLiberacoes>({});
+  const [alunosTeoria, setAlunosTeoria] = useState<{ id: string; name: string }[]>([]);
+  const [alunoLiberacaoId, setAlunoLiberacaoId] = useState<string>('');
+  const [liberacoesAluno, setLiberacoesAluno] = useState<MapaLiberacoes>({});
+  const [avisoLiberacao, setAvisoLiberacao] = useState('');
 
   // Restore scroll position on mount with a slight delay to ensure layout stability
   // This is crucial because module expansion (CSS transitions) might affect scroll height
@@ -238,6 +246,42 @@ export const LibraryScreen: React.FC<Props> = ({
   const [activeInlineBtn, setActiveInlineBtn] = useState<HTMLElement | null>(null);
 
   const isAdmin = user?.role === 'admin' || (user?.email && ADMIN_EMAILS.includes(user.email.toLowerCase().trim()));
+  const isProfessor = isAdmin || user?.role === 'teacher';
+
+  // Carrega Entendi e liberacoes do aluno logado, com sincronizacao preparada
+  useEffect(() => {
+    if (!user?.id) return;
+    const topicos = MODULES.filter(m => m.courseId === 'teoria_musical').flatMap(m => m.topics.map(t => t.id));
+    let legado: Record<string, boolean> = {};
+    try { legado = JSON.parse(localStorage.getItem('checklist_progress') || '{}'); } catch { legado = {}; }
+    setEntendi(carregarEntendi(user.id, legado, topicos));
+    setLiberacoes(carregarLiberacoes(user.id));
+    (async () => {
+      const [remoto, libRemota] = await Promise.all([tentarBuscarProgressoRemoto(user.id), tentarBuscarLiberacoesRemotas(user.id)]);
+      if (remoto && Object.keys(remoto).length > 0) {
+        setEntendi(prev => { const junto = { ...prev, ...remoto }; salvarEntendi(user.id, junto); return junto; });
+      }
+      if (libRemota && Object.keys(libRemota).length > 0) setLiberacoes(prev => ({ ...prev, ...libRemota }));
+    })();
+  }, [user?.id]);
+
+  // Lista de alunos para o painel de liberacao do professor
+  useEffect(() => {
+    if (!isProfessor || activeCourseSlug !== 'teoria_musical') return;
+    (async () => {
+      const { data } = await supabase.from('profiles').select('id, name').eq('role', 'student').eq('status', 'active').order('name');
+      if (data) setAlunosTeoria(data as { id: string; name: string }[]);
+    })();
+  }, [isProfessor, activeCourseSlug]);
+
+  useEffect(() => {
+    if (!alunoLiberacaoId) { setLiberacoesAluno({}); return; }
+    setLiberacoesAluno(carregarLiberacoes(alunoLiberacaoId));
+    (async () => {
+      const remota = await tentarBuscarLiberacoesRemotas(alunoLiberacaoId);
+      if (remota && Object.keys(remota).length > 0) setLiberacoesAluno(prev => ({ ...prev, ...remota }));
+    })();
+  }, [alunoLiberacaoId]);
 
   const visualizerIntervalRef = useRef<number | null>(null);
 
@@ -607,9 +651,15 @@ export const LibraryScreen: React.FC<Props> = ({
     return totalTopics > 0 ? Math.round((completedTopics / totalTopics) * 100) : 0;
   };
 
-  const progress = calculateCourseProgress();
+  const progress = (() => {
+    if (activeCourseSlug !== 'teoria_musical') return calculateCourseProgress();
+    const aulas = courseModules.flatMap(m => m.topics.filter(t => t.content));
+    return aulas.length ? Math.round((aulas.filter(t => entendi[t.id]?.entendi).length / aulas.length) * 100) : 0;
+  })();
 
   const handleLessonOpen = (topic: { id: string; title: string; content?: string }, moduleId: string) => {
+    const modAlvo = MODULES.find(m => m.id === moduleId);
+    if (modAlvo?.courseId === 'teoria_musical' && activeCourseSlug === 'teoria_musical' && moduloBloqueadoTeoria(modAlvo)) return;
     setSelectedTopic(topic);
     setSelectedModuleId(moduleId);
     setCurrentPage(0);
@@ -623,9 +673,61 @@ export const LibraryScreen: React.FC<Props> = ({
   const teoriaAulas = isTeoria ? courseModules.flatMap(m => m.topics.filter(t => t.content).map(t => ({ topic: t, module: m }))) : [];
   const teoriaIndex = selectedTopic ? teoriaAulas.findIndex(a => a.topic.id === selectedTopic.id) : -1;
   const teoriaModuloAtual = selectedModuleId ? courseModules.find(m => m.id === selectedModuleId) : undefined;
+  // Regras da trilha: nivel 1 aberto, seguintes com liberacao do professor.
+  // Professor e admin enxergam tudo para preparar e liberar.
+  const nivelLiberado = (nivelId: number) => nivelId === 1 || isProfessor || !!liberacoes[String(nivelId)]?.liberado;
+  const moduloBloqueadoTeoria = (module: Module) => isTeoria && !nivelLiberado(nivelDoModulo(module.number).id);
+  const statsNivel = (nivelId: number) => {
+    const mods = courseModules.filter(m => nivelDoModulo(m.number).id === nivelId);
+    const aulas = mods.flatMap(m => m.topics.filter(t => t.content));
+    const feitas = aulas.filter(t => entendi[t.id]?.entendi).length;
+    return { total: aulas.length, feitas, pct: aulas.length ? Math.round((feitas / aulas.length) * 100) : 0, completo: aulas.length > 0 && feitas === aulas.length };
+  };
+  const teoriaTotal = teoriaAulas.length;
+  const teoriaFeitas = teoriaAulas.filter(a => entendi[a.topic.id]?.entendi).length;
+  const teoriaPct = teoriaTotal ? Math.round((teoriaFeitas / teoriaTotal) * 100) : 0;
+  const nivelAtual = NIVEIS_TEORIA.find(nv => nivelLiberado(nv.id) && !statsNivel(nv.id).completo)
+    || [...NIVEIS_TEORIA].reverse().find(nv => nivelLiberado(nv.id)) || NIVEIS_TEORIA[0];
+  const proximaAula = teoriaAulas.find(a => !entendi[a.topic.id]?.entendi && nivelLiberado(nivelDoModulo(a.module.number).id));
+  const aguardandoLiberacao = !proximaAula ? NIVEIS_TEORIA.find(nv => !nivelLiberado(nv.id)) : undefined;
+
+  const alternarEntendi = (topicId: string) => {
+    if (!user?.id) return;
+    const atual = entendi[topicId];
+    const registro = { entendi: !atual?.entendi, em: new Date().toISOString(), xp: atual?.xp };
+    const novo = { ...entendi, [topicId]: registro };
+    setEntendi(novo);
+    salvarEntendi(user.id, novo);
+    // Mantem o checklist antigo em sincronia para os outros lugares do app
+    const checklist = { ...checklistState, [topicId]: registro.entendi };
+    setChecklistState(checklist);
+    localStorage.setItem('checklist_progress', JSON.stringify(checklist));
+    if (registro.entendi && !atual?.xp) {
+      updateGamification?.(150);
+      const comXp = { ...novo, [topicId]: { ...registro, xp: true } };
+      setEntendi(comXp); salvarEntendi(user.id, comXp);
+    }
+    tentarSincronizarEntendi(user.id, topicId, registro);
+  };
+
+  const alternarLiberacao = (nivelId: number) => {
+    if (!alunoLiberacaoId || !user?.id) return;
+    const atual = liberacoesAluno[String(nivelId)];
+    const registro = { liberado: !atual?.liberado, por: user.name || 'Professor', em: new Date().toISOString() };
+    const mapa = salvarLiberacao(alunoLiberacaoId, nivelId, registro);
+    setLiberacoesAluno(mapa);
+    if (alunoLiberacaoId === user.id) setLiberacoes(mapa);
+    tentarSincronizarLiberacao(alunoLiberacaoId, nivelId, registro, user.id);
+    const aluno = alunosTeoria.find(a => a.id === alunoLiberacaoId);
+    const nivel = NIVEIS_TEORIA.find(nv => nv.id === nivelId);
+    setAvisoLiberacao(registro.liberado
+      ? `Nível ${nivel?.nome} liberado para ${aluno?.name || 'o aluno'}.`
+      : `Nível ${nivel?.nome} bloqueado para ${aluno?.name || 'o aluno'}.`);
+  };
+
   const abrirAulaTeoria = (idx: number) => {
     const alvo = teoriaAulas[idx];
-    if (!alvo) return;
+    if (!alvo || moduloBloqueadoTeoria(alvo.module)) return;
     handleLessonOpen(alvo.topic, alvo.module.id);
     onExpandedModuleChange(alvo.module.id);
     requestAnimationFrame(() => contentRef.current?.scrollTo({ top: 0 }));
@@ -655,7 +757,7 @@ footer img { width: 34px; height: 34px; object-fit: contain; }
 <header><img src="${window.location.origin}/logo-vqc-simbolo.svg" alt="Academia Voz que Conquista"><div><div class="marca">Academia Voz que Conquista · Teoria Musical</div><div><b>Entenda. Toque. Conquiste.</b></div></div></header>
 <h1>${titulo}</h1><p class="sub">${subtitulo}</p>
 ${corpo}
-<footer><img src="${window.location.origin}/logo-vqc-simbolo.svg" alt=""><div>Desenvolvido por Will (Wilson Claudiano)</div><div>Versão 1.8 · Atualizado em 19 de dezembro de 2026</div></footer>
+<footer><img src="${window.location.origin}/logo-vqc-simbolo.svg" alt=""><div>Desenvolvido por Will (Wilson Claudiano)</div><div>Versão 1.9 · Atualizado em 19 de dezembro de 2026</div></footer>
 <script>window.onload = () => setTimeout(() => window.print(), 350);</` + `script></body></html>`;
     const url = URL.createObjectURL(new Blob([doc], { type: 'text/html' }));
     const janela = window.open(url, '_blank');
@@ -883,6 +985,19 @@ ${corpo}
                     );
                   })()}
                 </div>
+                {isTeoria && (
+                  <div className="mt-8 p-5 rounded-2xl bg-[#1A202C] border border-white/10">
+                    <p className="text-xs font-black uppercase tracking-widest text-gray-400 mb-1">Seu avanço na trilha</p>
+                    <p className="text-base text-gray-200 mb-4">{entendi[selectedTopic.id]?.entendi
+                      ? 'Você marcou esta aula como entendida. Ela conta para concluir o nível.'
+                      : 'Só marque quando realmente entendeu. É assim que você avança de nível com o professor.'}</p>
+                    <button onClick={() => alternarEntendi(selectedTopic.id)} className={`w-full min-h-[56px] rounded-xl font-black uppercase tracking-widest text-sm flex items-center justify-center gap-2 active:scale-95 transition-all ${entendi[selectedTopic.id]?.entendi ? 'bg-[#0081FF] text-white' : 'bg-brand-gradient text-white'}`}>
+                      <span className="material-symbols-rounded">{entendi[selectedTopic.id]?.entendi ? 'check_circle' : 'radio_button_unchecked'}</span>
+                      {entendi[selectedTopic.id]?.entendi ? 'Entendi este assunto' : 'Entendi este assunto'}
+                    </button>
+                    {entendi[selectedTopic.id]?.entendi && <p className="text-sm text-gray-500 text-center mt-2">Toque de novo para desmarcar, se ainda ficou dúvida.</p>}
+                  </div>
+                )}
                 {isTeoria && teoriaModuloAtual && onOpenHarmonia && (() => { const pr = praticaDoModulo(teoriaModuloAtual.number, teoriaModuloAtual.title); return (
                   <div className="mt-8 p-5 rounded-2xl bg-[#1A202C] border border-[#6F4CE7]/40">
                     <p className="text-xs font-black uppercase tracking-widest text-gray-400 mb-1">Agora pratique</p>
@@ -904,11 +1019,11 @@ ${corpo}
                     <button onClick={() => setSelectedTopic(null)} aria-label="Fechar aula" className="w-[64px] min-h-[56px] rounded-2xl bg-white/5 border border-white/10 text-white flex items-center justify-center active:scale-95 transition-all">
                       <span className="material-symbols-rounded text-2xl">close</span>
                     </button>
-                    <button disabled={teoriaIndex < 0 || teoriaIndex >= teoriaAulas.length - 1} onClick={() => abrirAulaTeoria(teoriaIndex + 1)} className="flex-1 min-h-[56px] rounded-2xl bg-brand-gradient text-white font-bold text-base flex items-center justify-center gap-1 disabled:opacity-30 active:scale-95 transition-all">
+                    <button disabled={teoriaIndex < 0 || teoriaIndex >= teoriaAulas.length - 1 || (teoriaAulas[teoriaIndex + 1] ? moduloBloqueadoTeoria(teoriaAulas[teoriaIndex + 1].module) : false)} onClick={() => abrirAulaTeoria(teoriaIndex + 1)} className="flex-1 min-h-[56px] rounded-2xl bg-brand-gradient text-white font-bold text-base flex items-center justify-center gap-1 disabled:opacity-30 active:scale-95 transition-all">
                       Próxima <span className="material-symbols-rounded">arrow_forward</span>
                     </button>
                   </div>
-                  <p className="text-center text-sm text-gray-500 mt-2">Aula {teoriaIndex + 1} de {teoriaAulas.length}{teoriaAulas[teoriaIndex + 1] ? ` · A seguir: ${teoriaAulas[teoriaIndex + 1].topic.title}` : ' · Última aula da trilha'}</p>
+                  <p className="text-center text-sm text-gray-500 mt-2">Aula {teoriaIndex + 1} de {teoriaAulas.length}{teoriaAulas[teoriaIndex + 1] ? (moduloBloqueadoTeoria(teoriaAulas[teoriaIndex + 1].module) ? ' · A seguir: nível aguardando liberação do professor' : ` · A seguir: ${teoriaAulas[teoriaIndex + 1].topic.title}`) : ' · Última aula da trilha'}</p>
                 </div>
               )}
 
@@ -1058,6 +1173,103 @@ ${corpo}
               </div>
             )}
 
+            {isTeoria && (
+              <div className="bg-[#1A202C] border border-white/10 p-5 rounded-2xl mb-4">
+                <div className="flex items-center gap-3 mb-3">
+                  <img src="/logo-vqc-simbolo.svg" alt="Academia Voz que Conquista" className="w-10 h-10 object-contain" />
+                  <div className="flex-1">
+                    <h4 className="text-white font-black text-lg leading-tight">Sua trilha de Teoria Musical</h4>
+                    <p className="text-sm text-gray-400">Método em etapas: entenda, marque e avance de nível com o professor.</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-2xl font-black text-white leading-none">{teoriaPct}%</p>
+                    <p className="text-xs text-gray-500">{teoriaFeitas} de {teoriaTotal} aulas</p>
+                  </div>
+                </div>
+                <div className="h-3 bg-white/5 rounded-full overflow-hidden mb-4">
+                  <div className="h-full bg-brand-gradient transition-all duration-700" style={{ width: `${teoriaPct}%` }}></div>
+                </div>
+                <div className="grid grid-cols-2 gap-3 mb-4">
+                  <div className="p-3 rounded-xl bg-black/20 border border-white/5">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Nível atual</p>
+                    <p className="text-base font-bold text-white">{nivelAtual.id}. {nivelAtual.nome}</p>
+                    <p className="text-sm text-gray-400">{statsNivel(nivelAtual.id).feitas} de {statsNivel(nivelAtual.id).total} aulas entendidas</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-black/20 border border-white/5">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Próxima etapa</p>
+                    {proximaAula ? (<>
+                      <p className="text-base font-bold text-white leading-snug">{proximaAula.topic.title}</p>
+                      <p className="text-sm text-gray-400">Módulo {proximaAula.module.number} · {proximaAula.module.title}</p>
+                    </>) : aguardandoLiberacao ? (<>
+                      <p className="text-base font-bold text-white leading-snug">Nível {aguardandoLiberacao.nome}</p>
+                      <p className="text-sm text-gray-400">Aguardando liberação do professor.</p>
+                    </>) : (<>
+                      <p className="text-base font-bold text-white leading-snug">Trilha concluída</p>
+                      <p className="text-sm text-gray-400">Parabéns, você entendeu todas as aulas.</p>
+                    </>)}
+                  </div>
+                </div>
+                <div className="flex gap-2 mb-4">
+                  {NIVEIS_TEORIA.map(nv => {
+                    const st = statsNivel(nv.id);
+                    const liberado = nivelLiberado(nv.id);
+                    return (
+                      <div key={nv.id} className="flex-1 text-center">
+                        <div className={`mx-auto w-11 h-11 rounded-full flex items-center justify-center font-black text-white ${liberado ? '' : 'bg-white/5 text-gray-600'}`} style={liberado ? { background: nv.cor } : undefined}>
+                          {st.completo && liberado ? <span className="material-symbols-rounded">check</span> : liberado ? nv.id : <span className="material-symbols-rounded">lock</span>}
+                        </div>
+                        <p className="text-xs font-bold text-gray-300 mt-1 leading-tight">{nv.nome}</p>
+                        <p className="text-[11px] text-gray-500">{liberado ? `${st.feitas}/${st.total}` : 'bloqueado'}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+                {proximaAula && (
+                  <button onClick={() => { handleLessonOpen(proximaAula.topic, proximaAula.module.id); onExpandedModuleChange(proximaAula.module.id); }} className="w-full py-4 rounded-xl bg-brand-gradient text-white font-black uppercase tracking-widest text-sm active:scale-95 transition-all">
+                    Continuar: {proximaAula.topic.title}
+                  </button>
+                )}
+                {!proximaAula && aguardandoLiberacao && (
+                  <p className="text-base text-gray-300 bg-black/20 border border-white/5 rounded-xl p-4">Você concluiu o que estava liberado. Mostre ao professor que entendeu e peça a liberação do nível {aguardandoLiberacao.nome}.</p>
+                )}
+              </div>
+            )}
+
+            {isTeoria && isProfessor && (
+              <div className="bg-[#1A202C] border border-[#FF00BC]/40 p-5 rounded-2xl mb-4">
+                <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Área do professor</p>
+                <h4 className="text-white font-black text-lg leading-tight mb-1">Liberar nível por aluno</h4>
+                <p className="text-sm text-gray-400 mb-3">Escolha o aluno e libere cada nível conforme o aprendizado dele. Fica registrado quem liberou e quando.</p>
+                <select value={alunoLiberacaoId} onChange={e => setAlunoLiberacaoId(e.target.value)} className="w-full min-h-[52px] rounded-xl bg-black/30 border border-white/10 text-white text-base px-4 mb-3">
+                  <option value="">Selecione o aluno ativo</option>
+                  {alunosTeoria.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+                {alunoLiberacaoId && (
+                  <div className="space-y-2">
+                    {NIVEIS_TEORIA.map(nv => {
+                      const reg = liberacoesAluno[String(nv.id)];
+                      const liberado = nv.id === 1 || !!reg?.liberado;
+                      return (
+                        <div key={nv.id} className="flex items-center gap-3 p-3 rounded-xl bg-black/20 border border-white/5">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-base font-bold text-white">{nv.id}. {nv.nome}</p>
+                            <p className="text-sm text-gray-400">{nv.id === 1 ? 'Aberto para todos os alunos.' : reg ? `${reg.liberado ? 'Liberado' : 'Bloqueado'} por ${reg.por} em ${new Date(reg.em).toLocaleDateString('pt-BR')}` : 'Ainda não liberado.'}</p>
+                          </div>
+                          {nv.id > 1 && (
+                            <button onClick={() => alternarLiberacao(nv.id)} className={`shrink-0 min-h-[48px] px-4 rounded-xl font-black uppercase tracking-widest text-xs active:scale-95 transition-all ${liberado ? 'bg-white/5 border border-white/10 text-white' : 'bg-brand-gradient text-white'}`}>
+                              {liberado ? 'Bloquear' : 'Liberar'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {avisoLiberacao && <p className="text-sm text-[#0081FF] mt-3">{avisoLiberacao}</p>}
+                <p className="text-xs text-gray-500 mt-3">Enquanto a tabela de liberação não é aplicada no Supabase, o registro vale neste aparelho. Depois da aplicação, passa a valer entre aparelhos sem mudar a tela.</p>
+              </div>
+            )}
+
             {activeCourseSlug === 'teoria_musical' && onOpenHarmonia && (
               <div className="bg-[#1A202C] border border-[#6F4CE7]/40 p-5 rounded-2xl mb-4">
                 <div className="flex items-center gap-3 mb-2">
@@ -1077,15 +1289,65 @@ ${corpo}
             <div className="space-y-8">
               {(() => {
                 const groups: Record<string, Module[]> = {};
-                courseModules.forEach(m => {
-                  const cat = m.category || 'Geral';
-                  if (!groups[cat]) groups[cat] = [];
-                  groups[cat].push(m);
-                });
+                if (isTeoria) {
+                  // Trilha em niveis, na ordem pedagogica, nada aleatorio
+                  NIVEIS_TEORIA.forEach(nv => {
+                    groups[`nivel-${nv.id}`] = courseModules
+                      .filter(m => nivelDoModulo(m.number).id === nv.id)
+                      .sort((a, b) => a.number.localeCompare(b.number));
+                  });
+                } else {
+                  courseModules.forEach(m => {
+                    const cat = m.category || 'Geral';
+                    if (!groups[cat]) groups[cat] = [];
+                    groups[cat].push(m);
+                  });
+                }
 
                 return Object.entries(groups).map(([category, items]) => (
                   <div key={category} className="space-y-4">
-                    {category !== 'Geral' && (
+                    {isTeoria ? (() => {
+                      const nv = NIVEIS_TEORIA.find(n => `nivel-${n.id}` === category) || NIVEIS_TEORIA[0];
+                      const st = statsNivel(nv.id);
+                      const liberado = nivelLiberado(nv.id);
+                      const reg = liberacoes[String(nv.id)];
+                      const anterior = NIVEIS_TEORIA.find(n => n.id === nv.id - 1);
+                      const stAnterior = anterior ? statsNivel(anterior.id) : null;
+                      return (
+                        <div className="p-5 rounded-2xl bg-[#1A202C] border" style={{ borderColor: liberado ? nv.cor + '66' : 'rgba(255,255,255,0.08)' }}>
+                          <div className="flex items-center gap-3 mb-2">
+                            <div className={`w-12 h-12 rounded-full flex items-center justify-center font-black text-lg text-white shrink-0 ${liberado ? '' : 'bg-white/5 text-gray-600'}`} style={liberado ? { background: nv.cor } : undefined}>
+                              {st.completo && liberado ? <span className="material-symbols-rounded">check</span> : liberado ? nv.id : <span className="material-symbols-rounded">lock</span>}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-[10px] font-black uppercase tracking-widest text-gray-500">Nível {nv.id} de {NIVEIS_TEORIA.length} · Módulos {nv.modulos[0]} a {nv.modulos[nv.modulos.length - 1]}</p>
+                              <h4 className="text-xl font-black text-white leading-tight">{nv.nome}</h4>
+                            </div>
+                            <span className={`shrink-0 px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest ${st.completo && liberado ? 'bg-[#0081FF]/20 text-[#0081FF]' : liberado ? 'bg-white/10 text-white' : 'bg-white/5 text-gray-500'}`}>
+                              {st.completo && liberado ? 'Concluído' : liberado ? 'Liberado' : 'Bloqueado'}
+                            </span>
+                          </div>
+                          <p className="text-base text-gray-300 mb-2">{nv.objetivo}</p>
+                          <p className="text-sm text-gray-400 mb-1"><b className="text-gray-300">Pré-requisito:</b> {nv.preRequisito}</p>
+                          <p className="text-sm text-gray-400 mb-3"><b className="text-gray-300">Ao concluir:</b> {nv.conquista}</p>
+                          <div className="h-2.5 bg-white/5 rounded-full overflow-hidden mb-2">
+                            <div className="h-full transition-all duration-700" style={{ width: `${st.pct}%`, background: nv.cor }}></div>
+                          </div>
+                          <p className="text-sm text-gray-500">{st.feitas} de {st.total} aulas entendidas neste nível.</p>
+                          {!liberado && (
+                            <p className="text-base text-gray-300 bg-black/20 border border-white/5 rounded-xl p-4 mt-3">
+                              <span className="material-symbols-rounded align-middle mr-1">lock</span>
+                              {anterior && stAnterior && !stAnterior.completo
+                                ? `Para chegar aqui, conclua o nível ${anterior.nome}: faltam ${stAnterior.total - stAnterior.feitas} aula(s) para marcar como entendida. Depois, o professor libera este nível.`
+                                : 'Você já concluiu o nível anterior. Peça ao professor para liberar este nível.'}
+                            </p>
+                          )}
+                          {liberado && reg?.liberado && !isProfessor && (
+                            <p className="text-sm text-gray-500 mt-2">Liberado por {reg.por} em {new Date(reg.em).toLocaleDateString('pt-BR')}.</p>
+                          )}
+                        </div>
+                      );
+                    })() : category !== 'Geral' && (
                       <div className="flex items-center gap-3 px-2">
                         <div className="h-px flex-1 bg-white/5"></div>
                         <h4 className="text-[10px] font-black text-gray-500 uppercase tracking-widest whitespace-nowrap">
@@ -1100,11 +1362,11 @@ ${corpo}
                         const globalIndex = courseModules.indexOf(module);
                         const isActive = expandedModule === module.id;
                         const isTrial = user?.status === 'trial';
-                        const isLocked = isTrial && globalIndex > 0;
+                        const isLocked = (isTrial && globalIndex > 0) || moduloBloqueadoTeoria(module);
 
                         // Calcular status do módulo
-                        const moduleTopics = module.topics;
-                        const completedCount = moduleTopics.filter(t => checklistState[t.id]).length;
+                        const moduleTopics = isTeoria ? module.topics.filter(t => t.content) : module.topics;
+                        const completedCount = moduleTopics.filter(t => isTeoria ? entendi[t.id]?.entendi : checklistState[t.id]).length;
                         const status = completedCount === 0 ? 'not_started' : (completedCount === moduleTopics.length ? 'completed' : 'in_progress');
 
                         return (
@@ -1152,6 +1414,7 @@ ${corpo}
                                   {module.title}
                                 </h3>
                                 <p className={`${isTeoria ? 'text-base text-gray-400' : 'text-xs text-gray-500'} line-clamp-2`}>{module.description}</p>
+                                {isTeoria && <p className="text-sm text-gray-500 mt-1">{completedCount} de {moduleTopics.length} aulas entendidas{isLocked ? ' · aguardando liberação do professor' : ''}</p>}
                               </div>
 
                               <div className={`ml-2 mt-1 transition-transform duration-300 ${isActive ? 'rotate-180 text-[#6F4CE7]' : 'text-gray-600'}`}>
@@ -1173,13 +1436,22 @@ ${corpo}
                                       }}
                                     >
                                       <div className="flex-1">
-                                        <p className={`${isTeoria ? 'text-base' : 'text-sm'} font-semibold ${checklistState[topic.id] ? 'text-gray-500 line-through' : (topic.content || topic.id.startsWith('10.1') || topic.id === 'tool_vocal_extension' ? 'text-[#0081FF]' : 'text-white')}`}>
+                                        <p className={`${isTeoria ? 'text-base' : 'text-sm'} font-semibold ${(isTeoria ? entendi[topic.id]?.entendi : checklistState[topic.id]) ? 'text-gray-500 line-through' : (topic.content || topic.id.startsWith('10.1') || topic.id === 'tool_vocal_extension' ? 'text-[#0081FF]' : 'text-white')}`}>
                                           {topic.title}
                                         </p>
                                         <p className={`${isTeoria ? 'text-sm text-gray-400' : 'text-[10px] text-gray-600'}`}>{topic.description}</p>
                                       </div>
                                       <div className="flex items-center gap-2">
-                                        {checklistState[topic.id] && <span className="material-symbols-rounded text-[#0081FF] text-sm">check_circle</span>}
+                                        {isTeoria && topic.content ? (
+                                          <button
+                                            aria-label={entendi[topic.id]?.entendi ? 'Desmarcar entendido' : 'Marcar como entendido'}
+                                            onClick={(e) => { e.stopPropagation(); alternarEntendi(topic.id); }}
+                                            className={`shrink-0 min-h-[44px] px-3 rounded-full text-xs font-black uppercase tracking-wide flex items-center gap-1 active:scale-95 transition-all ${entendi[topic.id]?.entendi ? 'bg-[#0081FF] text-white' : 'bg-white/5 border border-white/15 text-gray-300'}`}
+                                          >
+                                            <span className="material-symbols-rounded text-base">{entendi[topic.id]?.entendi ? 'check_circle' : 'radio_button_unchecked'}</span>
+                                            {entendi[topic.id]?.entendi ? 'Entendi' : 'Entendi?'}
+                                          </button>
+                                        ) : checklistState[topic.id] && <span className="material-symbols-rounded text-[#0081FF] text-sm">check_circle</span>}
                                         {(topic.content || topic.id.startsWith('10.1') || topic.id === 'tool_vocal_extension') && (
                                           <span className="material-symbols-rounded text-gray-600 text-sm">
                                             {topic.id.startsWith('10.1') ? 'play_circle' : (topic.id === 'tool_vocal_extension' ? 'mic' : 'article')}
@@ -1215,7 +1487,7 @@ ${corpo}
               <div className="pt-6 pb-2 text-center">
                 <img src="/logo-vqc-simbolo.svg" alt="Academia Voz que Conquista" className="w-8 h-8 object-contain mx-auto mb-2" />
                 <p className="text-[11px] text-gray-500">Desenvolvido por Will (Wilson Claudiano)</p>
-                <p className="text-[11px] text-gray-600">Versão 1.8 · Atualizado em 19 de dezembro de 2026</p>
+                <p className="text-[11px] text-gray-600">Versão 1.9 · Atualizado em 19 de dezembro de 2026</p>
               </div>
             )}
           </>
