@@ -13,7 +13,7 @@ import {
   parseAcorde,
   rotuloTipoAcorde,
 } from '../../services/harmonia/teoria';
-import { tocarAcorde, tocarNota } from '../../services/harmonia/audio';
+import { pararTudo, tocarAcorde, tocarNota } from '../../services/harmonia/audio';
 import TecladoPiano from './TecladoPiano';
 
 interface Props {
@@ -183,13 +183,18 @@ export default function MontarAcorde({ acordeInicial = 'C', instrumento = 'viola
   const forma = formas.find((f) => f.nome === formaNome) ?? formas[0];
   const piano = useMemo(() => montagemPiano(acorde, inversao), [acorde, inversao]);
 
+  const [ouvindo, setOuvindo] = useState(false);
   const ouvir = () => {
-    if (modo === 'violao') {
-      const midis = forma.cordas.map((c) => c.midi).filter((m): m is number => m !== undefined);
-      void tocarAcorde(midis, 'violao');
-    } else {
-      void tocarAcorde(piano.map((n) => n.midi), 'piano');
+    if (ouvindo) {
+      pararTudo();
+      setOuvindo(false);
+      return;
     }
+    setOuvindo(true);
+    const promessa = modo === 'violao'
+      ? tocarAcorde(forma.cordas.map((c) => c.midi).filter((m): m is number => m !== undefined), 'violao')
+      : tocarAcorde(piano.map((n) => n.midi), 'piano');
+    void promessa.finally(() => setOuvindo(false));
   };
 
   const alternarTelaCheia = async () => {
@@ -416,7 +421,7 @@ export default function MontarAcorde({ acordeInicial = 'C', instrumento = 'viola
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={ouvir}
           className="flex-1 rounded-xl bg-brand-gradient px-4 py-3 font-bold text-white">
-          Ouvir a montagem
+          {ouvindo ? 'Parar' : 'Ouvir a montagem'}
         </button>
         {onPerguntar && (
           <button

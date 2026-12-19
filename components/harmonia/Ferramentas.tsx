@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { AcordeInfo, FormaMenor, InstrumentoOuvir } from '../../services/harmonia/teoria';
 import {
   TONS_MAIORES,
@@ -10,12 +10,16 @@ import {
   modos,
   substituicoes,
 } from '../../services/harmonia/teoria';
-import { CREDITOS_AUDIO, tocarAcorde, tocarEscala, tocarNota, tocarProgressao } from '../../services/harmonia/audio';
+import { CREDITOS_AUDIO, pararTudo, tocarAcorde, tocarEscala, tocarFrase, tocarNota, tocarProgressao } from '../../services/harmonia/audio';
+import { CONTEXTOS_FRASE, FRASES_BANCO, materializarFrase, posicaoNoBraco } from '../../services/harmonia/frases';
+import type { ContextoFrase, NotaFrase } from '../../services/harmonia/frases';
+import { askHarmonia, loadPreferences } from '../../services/harmonia/api';
+import FraseVisual from './FraseVisual';
 import TecladoPiano from './TecladoPiano';
 import BracoViolao from './BracoViolao';
 import MontarAcorde from './MontarAcorde';
 
-export type FerramentaId = 'campo' | 'modos' | 'dois-cinco-um' | 'substituir' | 'montar' | 'escalas';
+export type FerramentaId = 'campo' | 'modos' | 'dois-cinco-um' | 'substituir' | 'montar' | 'escalas' | 'frases';
 
 interface Props {
   /** Leva uma pergunta pronta para o chat do assistente. */
@@ -31,19 +35,43 @@ const FERRAMENTAS: { id: FerramentaId; nome: string; icone: string; resumo: stri
   { id: 'substituir', nome: 'Substituir acordes', icone: 'swap_horiz', resumo: 'SubV7, backdoor e mais' },
   { id: 'montar', nome: 'Montar acorde', icone: 'back_hand', resumo: 'CAGED e piano de duas mãos' },
   { id: 'escalas', nome: 'Escalas e improviso', icone: 'trending_up', resumo: 'Arpejos, dicas e backing tracks' },
+  { id: 'frases', nome: 'Frases', icone: 'music_note', resumo: 'Banco de frases para improvisar' },
 ];
 
 const CHAVE_INSTRUMENTO = 'harmonia-ouvir-em';
 
-function BotaoOuvir({ rotulo, onClick }: { rotulo: string; onClick: () => void }) {
+function BotaoOuvir({
+  rotulo, onClick, ativo = false, texto = 'Ouvir',
+}: { rotulo: string; onClick: () => void; ativo?: boolean; texto?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-label={rotulo}
-      className="rounded-full bg-brand-gradient px-3 py-1.5 text-xs font-bold text-white"
+      aria-label={ativo ? `Parar: ${rotulo}` : rotulo}
+      aria-pressed={ativo}
+      className={`rounded-full px-3 py-1.5 text-xs font-bold text-white transition ${
+        ativo ? 'bg-brand-gradient ring-2 ring-white scale-105' : 'bg-white/15'
+      }`}
     >
-      Ouvir
+      {ativo ? 'Parar' : texto}
+    </button>
+  );
+}
+
+/** Botao de acao que acende nas cores da logo quando ativo ou tocado. */
+function BotaoAcao({
+  rotulo, onClick, ativo = false,
+}: { rotulo: string; onClick: () => void; ativo?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={ativo}
+      className={`rounded-full px-3 py-1.5 text-xs font-semibold text-white transition ${
+        ativo ? 'bg-brand-gradient ring-2 ring-white scale-105' : 'bg-white/15'
+      }`}
+    >
+      {rotulo}
     </button>
   );
 }
@@ -72,20 +100,35 @@ interface ContextoFerramenta {
   instrumento: InstrumentoOuvir;
   onPerguntar?: (pergunta: string) => void;
   montarAcorde: (cifra: string) => void;
+  /** Id da sequencia tocando agora, null quando parado. */
+  tocandoId: string | null;
+  /** Indice do passo soando agora dentro da sequencia. */
+  passo: number;
+  /** Liga e desliga: tocar de novo no mesmo id para, outro id interrompe. */
+  alternar: (id: string, executar: (onPasso: (indice: number) => void) => Promise<void>) => void;
+  parar: () => void;
 }
 
 function CartaoAcorde({
-  acorde, titulo, ctx, destaque = false,
-}: { acorde: AcordeInfo; titulo?: string; ctx: ContextoFerramenta; destaque?: boolean; key?: unknown }) {
+  acorde, titulo, ctx, destaque = false, tocando = false, idOuvir,
+}: { acorde: AcordeInfo; titulo?: string; ctx: ContextoFerramenta; destaque?: boolean; tocando?: boolean; idOuvir?: string; key?: unknown }) {
+  const id = idOuvir ?? `acorde-${acorde.cifra}`;
   return (
-    <div className={`rounded-2xl p-3 ${destaque ? 'bg-brand-gradient text-white' : 'bg-brand-card text-white'}`}>
+    <div className={`rounded-2xl p-3 transition ${
+      tocando
+        ? 'bg-brand-gradient text-white ring-4 ring-white scale-[1.03]'
+        : destaque ? 'bg-brand-gradient text-white' : 'bg-brand-card text-white'
+    }`}>
       {titulo && <div className="text-xs font-semibold uppercase tracking-wide opacity-80">{titulo}</div>}
       <div className="text-2xl font-bold">{acorde.cifra}</div>
       <div className="mb-2 text-xs opacity-80">{acorde.qualidade}, {acorde.notas.join(', ')}</div>
       <div className="flex flex-wrap gap-1.5">
         <BotaoOuvir
           rotulo={`Ouvir o acorde ${acorde.cifra}`}
-          onClick={() => void tocarAcorde(midisDoAcorde(acorde), ctx.instrumento)}
+          ativo={ctx.tocandoId === id}
+          onClick={() => ctx.alternar(id, async () => {
+            await tocarAcorde(midisDoAcorde(acorde), ctx.instrumento);
+          })}
         />
         <button
           type="button"
@@ -100,7 +143,7 @@ function CartaoAcorde({
 }
 
 function FerramentaCampo({ ctx }: { ctx: ContextoFerramenta }) {
-  const [tonPc, setTonPc] = useState(10);
+  const [tonPc, setTonPc] = useState(0);
   const [modo, setModo] = useState<'maior' | FormaMenor>('maior');
   const campo = useMemo(() => campoHarmonico(tonPc, modo), [tonPc, modo]);
   const menor = modo !== 'maior';
@@ -108,12 +151,12 @@ function FerramentaCampo({ ctx }: { ctx: ContextoFerramenta }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2">
-        <SeletorTom valor={tonPc} onChange={setTonPc} menor={menor} />
+        <SeletorTom valor={tonPc} onChange={(pc) => { ctx.parar(); setTonPc(pc); }} menor={menor} />
         <label className="text-xs text-white/60">
           Campo
           <select
             value={modo}
-            onChange={(e) => setModo(e.target.value as 'maior' | FormaMenor)}
+            onChange={(e) => { ctx.parar(); setModo(e.target.value as 'maior' | FormaMenor); }}
             className="mt-1 w-full rounded-xl bg-brand-card px-3 py-2 text-base text-white"
           >
             <option value="maior">Maior</option>
@@ -127,23 +170,30 @@ function FerramentaCampo({ ctx }: { ctx: ContextoFerramenta }) {
         <span className="font-bold text-white">{campo.rotulo}:</span> escala {campo.escala.join(', ')}. {campo.observacao}
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {campo.graus.map((grau) => (
+        {campo.graus.map((grau, idx) => (
           <CartaoAcorde
             key={grau.grau}
             acorde={grau.acorde}
             titulo={`${grau.romano}, ${grau.funcao}`}
             ctx={ctx}
             destaque={grau.grau === 1}
+            tocando={ctx.tocandoId === 'campo-inteiro' && ctx.passo === idx}
+            idOuvir={`campo-grau-${grau.grau}-${grau.acorde.cifra}`}
           />
         ))}
       </div>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() => void tocarProgressao(campo.graus.map((g) => midisDoAcorde(g.acorde)), ctx.instrumento, 1.1)}
-          className="flex-1 rounded-xl bg-brand-gradient px-4 py-3 font-bold text-white"
+          aria-pressed={ctx.tocandoId === 'campo-inteiro'}
+          onClick={() => ctx.alternar('campo-inteiro', async (onPasso) => {
+            await tocarProgressao(campo.graus.map((g) => midisDoAcorde(g.acorde)), ctx.instrumento, 1.1, onPasso);
+          })}
+          className={`flex-1 rounded-xl px-4 py-3 font-bold text-white transition ${
+            ctx.tocandoId === 'campo-inteiro' ? 'bg-brand-gradient ring-4 ring-white' : 'bg-brand-gradient'
+          }`}
         >
-          Ouvir o campo inteiro
+          {ctx.tocandoId === 'campo-inteiro' ? 'Parar' : 'Ouvir o campo inteiro'}
         </button>
         {ctx.onPerguntar && (
           <button
@@ -160,8 +210,8 @@ function FerramentaCampo({ ctx }: { ctx: ContextoFerramenta }) {
 }
 
 function FerramentaModos({ ctx }: { ctx: ContextoFerramenta }) {
-  const [raizPc, setRaizPc] = useState(2);
-  const [modoNome, setModoNome] = useState('Dórico');
+  const [raizPc, setRaizPc] = useState(0);
+  const [modoNome, setModoNome] = useState('Jônio');
   const lista = useMemo(() => modos(raizPc), [raizPc]);
   const modo = lista.find((m) => m.nome === modoNome) ?? lista[0];
   const caracteristicaPc = modo.notasPc[modo.formula.indexOf(modo.grauCaracteristico)];
@@ -170,13 +220,13 @@ function FerramentaModos({ ctx }: { ctx: ContextoFerramenta }) {
 
   return (
     <div className="space-y-4">
-      <SeletorTom valor={raizPc} onChange={setRaizPc} rotulo="Fundamental do modo" />
+      <SeletorTom valor={raizPc} onChange={(pc) => { ctx.parar(); setRaizPc(pc); }} rotulo="Fundamental do modo" />
       <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
         {lista.map((m) => (
           <button
             key={m.nome}
             type="button"
-            onClick={() => setModoNome(m.nome)}
+            onClick={() => { ctx.parar(); setModoNome(m.nome); }}
             className={`rounded-xl px-2 py-2 text-sm font-semibold text-white ${m.nome === modoNome ? 'bg-brand-gradient' : 'bg-white/10'}`}
           >
             {m.nome}
@@ -198,7 +248,10 @@ function FerramentaModos({ ctx }: { ctx: ContextoFerramenta }) {
         <div className="mt-3 flex flex-wrap gap-2">
           <BotaoOuvir
             rotulo={`Ouvir a escala ${modo.notas[0]} ${modo.nome}`}
-            onClick={() => void tocarEscala([...midisEscala, midisEscala[0] + 12], ctx.instrumento, { descer: true })}
+            ativo={ctx.tocandoId === 'modo-escala'}
+            onClick={() => ctx.alternar('modo-escala', async (onPasso) => {
+              await tocarEscala([...midisEscala, midisEscala[0] + 12], ctx.instrumento, { descer: true, onPasso });
+            })}
           />
           <button
             type="button"
@@ -223,7 +276,8 @@ function FerramentaModos({ ctx }: { ctx: ContextoFerramenta }) {
           notasTocadas={midisEscala.map((midi, idx) => ({
             midi,
             rotulo: modo.notas[idx],
-            destaque: modo.notasPc[idx] === caracteristicaPc,
+            destaque: (ctx.tocandoId === 'modo-escala' && ctx.passo === idx)
+              || modo.notasPc[idx] === caracteristicaPc,
           }))}
           onTocarNota={(midi) => void tocarNota(midi, 'piano')}
         />
@@ -232,7 +286,9 @@ function FerramentaModos({ ctx }: { ctx: ContextoFerramenta }) {
           notas={modo.notasPc.map((pc, idx) => ({
             pc,
             rotulo: modo.notas[idx],
-            destaque: idx === 0 ? 'fundamental' : pc === caracteristicaPc ? 'caracteristica' : 'nota',
+            destaque: (ctx.tocandoId === 'modo-escala' && ctx.passo === idx)
+              ? 'tocando'
+              : idx === 0 ? 'fundamental' : pc === caracteristicaPc ? 'caracteristica' : 'nota',
           }))}
           onTocarNota={(midi) => void tocarNota(midi, 'violao')}
         />
@@ -269,6 +325,8 @@ function FerramentaDoisCincoUm({ ctx }: { ctx: ContextoFerramenta }) {
             titulo={`${prog.graus[idx]}, ${prog.funcoes[idx]}`}
             ctx={ctx}
             destaque={idx === 2}
+            tocando={ctx.tocandoId === 'dois-cinco-um' && ctx.passo === idx}
+            idOuvir={`251-acorde-${idx}-${acorde.cifra}`}
           />
         ))}
       </div>
@@ -276,10 +334,15 @@ function FerramentaDoisCincoUm({ ctx }: { ctx: ContextoFerramenta }) {
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() => void tocarProgressao(prog.acordes.map((a) => midisDoAcorde(a)), ctx.instrumento)}
-          className="flex-1 rounded-xl bg-brand-gradient px-4 py-3 font-bold text-white"
+          aria-pressed={ctx.tocandoId === 'dois-cinco-um'}
+          onClick={() => ctx.alternar('dois-cinco-um', async (onPasso) => {
+            await tocarProgressao(prog.acordes.map((a) => midisDoAcorde(a)), ctx.instrumento, 1.5, onPasso);
+          })}
+          className={`flex-1 rounded-xl px-4 py-3 font-bold text-white transition ${
+            ctx.tocandoId === 'dois-cinco-um' ? 'bg-brand-gradient ring-4 ring-white' : 'bg-brand-gradient'
+          }`}
         >
-          Ouvir o II, V, I
+          {ctx.tocandoId === 'dois-cinco-um' ? 'Parar' : 'Ouvir o II, V, I'}
         </button>
         {ctx.onPerguntar && (
           <button
@@ -335,11 +398,21 @@ function FerramentaSubstituir({ ctx }: { ctx: ContextoFerramenta }) {
         ))}
       </div>
       <div className="rounded-2xl bg-brand-card p-3 text-sm text-white/80">
-        Original: <span className="font-bold text-white">{original.acordes.map((a) => a.cifra).join(', ')}</span>
+        Original:{' '}
+        {original.acordes.map((a, idx) => (
+          <span key={idx} className={`mr-1 inline-block rounded-lg px-2 py-0.5 font-bold transition ${
+            ctx.tocandoId === 'sub-original' && ctx.passo === idx
+              ? 'bg-brand-gradient text-white ring-2 ring-white scale-110'
+              : 'bg-white/10 text-white'
+          }`}>{a.cifra}</span>
+        ))}
         <span className="ml-2">
           <BotaoOuvir
             rotulo="Ouvir a progressão original"
-            onClick={() => void tocarProgressao(original.acordes.map((a) => midisDoAcorde(a)), ctx.instrumento)}
+            ativo={ctx.tocandoId === 'sub-original'}
+            onClick={() => ctx.alternar('sub-original', async (onPasso) => {
+              await tocarProgressao(original.acordes.map((a) => midisDoAcorde(a)), ctx.instrumento, 1.5, onPasso);
+            })}
           />
         </span>
       </div>
@@ -367,10 +440,22 @@ function FerramentaSubstituir({ ctx }: { ctx: ContextoFerramenta }) {
                   <p><span className="font-semibold text-white">Por quê:</span> {sub.explicacao}</p>
                   <p><span className="font-semibold text-white">Efeito:</span> {sub.efeito}</p>
                   <p><span className="font-semibold text-white">Dica prática:</span> {sub.dica}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {sub.progressao.map((a, idx) => (
+                      <span key={idx} className={`inline-block rounded-lg px-2 py-0.5 font-bold transition ${
+                        ctx.tocandoId === `sub-${sub.id}` && ctx.passo === idx
+                          ? 'bg-brand-gradient text-white ring-2 ring-white scale-110'
+                          : 'bg-white/10 text-white'
+                      }`}>{a.cifra}</span>
+                    ))}
+                  </div>
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     <BotaoOuvir
                       rotulo={`Ouvir a versão com ${sub.nome}`}
-                      onClick={() => void tocarProgressao(sub.progressao.map((a) => midisDoAcorde(a)), ctx.instrumento)}
+                      ativo={ctx.tocandoId === `sub-${sub.id}`}
+                      onClick={() => ctx.alternar(`sub-${sub.id}`, async (onPasso) => {
+                        await tocarProgressao(sub.progressao.map((a) => midisDoAcorde(a)), ctx.instrumento, 1.5, onPasso);
+                      })}
                     />
                     <button
                       type="button"
@@ -411,6 +496,78 @@ function FerramentaEscalas({ ctx }: { ctx: ContextoFerramenta }) {
     raizMidi + ((pc - item.acorde.fundamentalPc + 12) % 12));
   const buscaBacking = (texto: string) =>
     `https://www.youtube.com/results?search_query=${encodeURIComponent(texto)}`;
+  const [botaoAtivo, setBotaoAtivo] = useState<string | null>(null);
+  const [fraseNotas, setFraseNotas] = useState<NotaFrase[] | null>(null);
+  const [fraseTexto, setFraseTexto] = useState('');
+  const [fraseAviso, setFraseAviso] = useState('');
+  const [pedindoFrase, setPedindoFrase] = useState(false);
+
+  const pedirFrase = async () => {
+    setBotaoAtivo('frase');
+    setPedindoFrase(true);
+    setFraseAviso('');
+    setFraseNotas(null);
+    setFraseTexto('');
+    ctx.parar();
+    try {
+      const prefs = await loadPreferences().catch(() => null);
+      const notasEscala = item.escalaPrincipal.notas.join(', ');
+      const mensagem = [
+        `Crie uma frase curta de improvisação sobre o acorde ${item.acorde.cifra}, usando a escala ${item.escalaPrincipal.nome} (notas: ${notasEscala}).`,
+        'A frase deve ser vocabulário clássico de improvisação, melódica e tocável, mirando notas alvo do acorde nos tempos fortes. Não copie lick famoso nem trecho de apostila. Se for inspirada em linguagem de estilo ou guitarrista, escreva inspirada em, nunca atribua a ele.',
+        'Responda com uma explicação curta de até 3 linhas e, no fim, um bloco JSON exatamente neste formato, sem texto depois dele:',
+        '{"frase":[{"nota":"F","oitava":4,"duracao":1},{"nota":"A","oitava":4,"duracao":0.5}]}',
+        'Use de 6 a 10 notas. O campo nota usa cifra internacional com sustenido ou bemol quando preciso, por exemplo F#, Bb. O campo duracao é em tempos, 1 vale uma semínima, 0.5 uma colcheia, 2 uma mínima. Use apenas notas da escala informada, em região confortável do braço do violão.',
+      ].join('\n');
+      const resultado = await askHarmonia({
+        message: mensagem,
+        history: [],
+        nivel: prefs?.nivel ?? 'iniciante',
+        instrumento: prefs?.instrumento ?? 'violao',
+      });
+      const texto = resultado.texto;
+      const bloco = texto.match(/\{[\s\S]*"frase"[\s\S]*\}/);
+      const explicacao = bloco ? texto.replace(bloco[0], '').trim() : texto.trim();
+      setFraseTexto(explicacao);
+      if (!bloco) {
+        setFraseAviso('O assistente respondeu sem as notas estruturadas dessa vez, então não vou inventar áudio. Leia a explicação acima e peça de novo se quiser ouvir.');
+        return;
+      }
+      const dados = JSON.parse(bloco[0]) as { frase?: { nota?: string; oitava?: number; duracao?: number }[] };
+      const permitidas = new Set([
+        ...item.escalaPrincipal.notasPc.map((pc) => ((pc % 12) + 12) % 12),
+        ...item.acorde.notasPc.map((pc) => ((pc % 12) + 12) % 12),
+      ]);
+      const basePc: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+      const notas: NotaFrase[] = [];
+      let casaAnterior = 5;
+      for (const entrada of dados.frase ?? []) {
+        const nome = String(entrada.nota ?? '').trim();
+        const letra = nome.charAt(0).toUpperCase();
+        if (!(letra in basePc)) continue;
+        let pc = basePc[letra];
+        if (nome.includes('#') || nome.includes('♯')) pc += 1;
+        if (nome.includes('b') || nome.includes('♭')) pc -= 1;
+        pc = ((pc % 12) + 12) % 12;
+        if (!permitidas.has(pc)) continue;
+        const oitava = Math.min(6, Math.max(2, Number(entrada.oitava) || 4));
+        const midi = (oitava + 1) * 12 + pc;
+        const duracaoTempos = Math.min(4, Math.max(0.25, Number(entrada.duracao) || 1));
+        const pos = posicaoNoBraco(midi, casaAnterior);
+        casaAnterior = pos.casa;
+        notas.push({ midi, nome, duracaoTempos, corda: pos.corda, casa: pos.casa });
+      }
+      if (notas.length < 3) {
+        setFraseAviso('As notas que voltaram não passaram na conferência da escala e do acorde, então não vou tocar áudio inventado. Peça a frase de novo.');
+        return;
+      }
+      setFraseNotas(notas.slice(0, 16));
+    } catch (erro) {
+      setFraseAviso(erro instanceof Error ? erro.message : 'Não consegui pedir a frase agora. Tente de novo.');
+    } finally {
+      setPedindoFrase(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -462,35 +619,63 @@ function FerramentaEscalas({ ctx }: { ctx: ContextoFerramenta }) {
         <div className="mt-3 flex flex-wrap gap-1.5">
           <BotaoOuvir
             rotulo={`Ouvir a escala ${item.escalaPrincipal.nome}`}
-            onClick={() => void tocarEscala([...midisEscala, raizMidi + 12], ctx.instrumento, { descer: true })}
+            ativo={ctx.tocandoId === 'escala-ouvir'}
+            onClick={() => {
+              setBotaoAtivo('escala');
+              ctx.alternar('escala-ouvir', async (onPasso) => {
+                await tocarEscala([...midisEscala, raizMidi + 12], ctx.instrumento, { descer: true, onPasso });
+              });
+            }}
           />
-          <button
-            type="button"
-            onClick={() => void tocarEscala(
-              item.arpejo.notasPc.map((pc) => raizMidi + ((pc - item.acorde.fundamentalPc + 12) % 12)),
-              ctx.instrumento,
-            )}
-            className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white"
-          >
-            Ouvir o arpejo
-          </button>
-          <button
-            type="button"
-            onClick={() => ctx.montarAcorde(item.acorde.cifra)}
-            className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white"
-          >
-            Como montar {item.acorde.cifra}
-          </button>
-          {ctx.onPerguntar && (
-            <button
-              type="button"
-              onClick={() => ctx.onPerguntar(`Me passe uma frase de improviso sobre ${item.acorde.cifra} usando ${item.escalaPrincipal.nome}, no meu nível.`)}
-              className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white"
-            >
-              Pedir frase ao assistente
-            </button>
-          )}
+          <BotaoOuvir
+            rotulo="Ouvir o arpejo"
+            texto="Ouvir o arpejo"
+            ativo={ctx.tocandoId === 'escala-arpejo'}
+            onClick={() => {
+              setBotaoAtivo('arpejo');
+              ctx.alternar('escala-arpejo', async (onPasso) => {
+                await tocarEscala(
+                  item.arpejo.notasPc.map((pc) => raizMidi + ((pc - item.acorde.fundamentalPc + 12) % 12)),
+                  ctx.instrumento,
+                  { onPasso },
+                );
+              });
+            }}
+          />
+          <BotaoAcao
+            rotulo={`Como montar ${item.acorde.cifra}`}
+            ativo={botaoAtivo === 'montar'}
+            onClick={() => { setBotaoAtivo('montar'); ctx.montarAcorde(item.acorde.cifra); }}
+          />
+          <BotaoAcao
+            rotulo={pedindoFrase ? 'Pedindo frase...' : 'Pedir frase ao assistente'}
+            ativo={botaoAtivo === 'frase'}
+            onClick={() => { if (!pedindoFrase) void pedirFrase(); }}
+          />
         </div>
+        {(fraseTexto || fraseAviso || fraseNotas) && (
+          <div className="mt-3 space-y-2 rounded-xl bg-white/5 p-3">
+            <div className="font-bold">Frase do assistente sobre {item.acorde.cifra}</div>
+            {fraseTexto && <p className="text-sm text-white/80">{fraseTexto}</p>}
+            {fraseAviso && <p className="text-sm text-brand-pink">{fraseAviso}</p>}
+            {fraseNotas && (
+              <>
+                <BotaoOuvir
+                  rotulo="Ouvir a frase"
+                  texto="Ouvir a frase"
+                  ativo={ctx.tocandoId === 'frase-assistente'}
+                  onClick={() => ctx.alternar('frase-assistente', async (onPasso) => {
+                    await tocarFrase(fraseNotas, 'violao', { onPasso });
+                  })}
+                />
+                <FraseVisual
+                  notas={fraseNotas}
+                  notaAtual={ctx.tocandoId === 'frase-assistente' ? ctx.passo : -1}
+                />
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {ctx.instrumento === 'piano' ? (
@@ -498,7 +683,8 @@ function FerramentaEscalas({ ctx }: { ctx: ContextoFerramenta }) {
           notasTocadas={midisEscala.map((midi, idx) => ({
             midi,
             rotulo: item.escalaPrincipal.notas[idx],
-            destaque: idx === 0,
+            destaque: idx === 0
+              || (ctx.tocandoId === 'escala-ouvir' && ctx.passo === idx),
           }))}
           onTocarNota={(midi) => void tocarNota(midi, 'piano')}
         />
@@ -507,7 +693,9 @@ function FerramentaEscalas({ ctx }: { ctx: ContextoFerramenta }) {
           notas={item.escalaPrincipal.notasPc.map((pc, idx) => ({
             pc,
             rotulo: item.escalaPrincipal.notas[idx],
-            destaque: idx === 0 ? 'fundamental' : 'nota',
+            destaque: (ctx.tocandoId === 'escala-ouvir' && ctx.passo === idx)
+              ? 'tocando'
+              : idx === 0 ? 'fundamental' : 'nota',
           }))}
           onTocarNota={(midi) => void tocarNota(midi, 'violao')}
         />
@@ -546,20 +734,100 @@ function FerramentaEscalas({ ctx }: { ctx: ContextoFerramenta }) {
   );
 }
 
+
+function FerramentaFrases({ ctx }: { ctx: ContextoFerramenta }) {
+  const [contexto, setContexto] = useState<ContextoFrase>('maior');
+  const [tonPc, setTonPc] = useState(0);
+  const [aberta, setAberta] = useState<string | null>(null);
+  const lista = FRASES_BANCO.filter((f) => f.contexto === contexto);
+  const rotuloNivel = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' } as const;
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-brand-card p-3 text-sm text-white/80">
+        Banco de frases curtas de vocabulário clássico de improvisação, validadas contra a escala de cada contexto.
+        Toque em ouvir, acompanhe a nota acesa na tablatura e na partitura, e transponha para o tom que quiser.
+      </div>
+      <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Contexto da frase">
+        {CONTEXTOS_FRASE.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="tab"
+            aria-selected={contexto === c.id}
+            onClick={() => { ctx.parar(); setContexto(c.id); setAberta(null); }}
+            className={`rounded-xl px-2 py-2 text-sm font-semibold text-white ${contexto === c.id ? 'bg-brand-gradient' : 'bg-white/10'}`}
+          >
+            {c.nome}
+          </button>
+        ))}
+      </div>
+      <SeletorTom
+        valor={tonPc}
+        onChange={(pc) => { ctx.parar(); setTonPc(pc); }}
+        rotulo="Transpor para a fundamental"
+      />
+      <div className="space-y-2">
+        {lista.map((fraseBanco) => {
+          const notas = materializarFrase(fraseBanco, tonPc);
+          const expandida = aberta === fraseBanco.id;
+          const tocando = ctx.tocandoId === `frase-${fraseBanco.id}`;
+          return (
+            <div key={fraseBanco.id} className="rounded-2xl bg-brand-card p-3 text-white">
+              <div className="flex items-start justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAberta(expandida ? null : fraseBanco.id)}
+                  aria-expanded={expandida}
+                  className="text-left"
+                >
+                  <span className="font-bold">{fraseBanco.nome}</span>
+                  <span className="block text-sm text-white/60">
+                    {fraseBanco.acorde}, {fraseBanco.escala}
+                  </span>
+                </button>
+                <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold">
+                  {rotuloNivel[fraseBanco.nivel]}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <BotaoOuvir
+                  rotulo={`Ouvir a frase ${fraseBanco.nome}`}
+                  texto="Ouvir a frase"
+                  ativo={tocando}
+                  onClick={() => {
+                    setAberta(fraseBanco.id);
+                    ctx.alternar(`frase-${fraseBanco.id}`, async (onPasso) => {
+                      await tocarFrase(notas, 'violao', { onPasso });
+                    });
+                  }}
+                />
+                <span className="text-xs text-white/60">{notas.map((n) => n.nome).join(' ')}</span>
+              </div>
+              {expandida && (
+                <div className="mt-3 space-y-2">
+                  <p className="text-sm text-white/80">{fraseBanco.dica}</p>
+                  <FraseVisual notas={notas} notaAtual={tocando ? ctx.passo : -1} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Ferramentas calculadas do Assistente de Harmonia: grade uniforme de
- * seis ferramentas, seletor Piano e Violao salvo no aparelho, botoes
+ * sete ferramentas, seletor Piano e Violao salvo no aparelho, botoes
  * Como montar levando ao Montar acorde e perguntas para o assistente.
  */
 export function Ferramentas({ onPerguntar, initialTool: initialToolRaw = 'campo' }: Props) {
   const [ferramenta, setFerramenta] = useState<FerramentaId>((initialToolRaw === '251' ? 'dois-cinco-um' : (initialToolRaw as FerramentaId)) || 'campo');
-  const [instrumento, setInstrumento] = useState<InstrumentoOuvir>(() => {
-    try {
-      return window.localStorage.getItem(CHAVE_INSTRUMENTO) === 'violao' ? 'violao' : 'piano';
-    } catch {
-      return 'piano';
-    }
-  });
+  // Padrao de abertura: violao. Piano so quando a pessoa escolhe no
+  // seletor, preferencia salva de teste anterior nao muda a abertura.
+  const [instrumento, setInstrumento] = useState<InstrumentoOuvir>('violao');
   const [acordeParaMontar, setAcordeParaMontar] = useState('C');
   const [montarVersao, setMontarVersao] = useState(0);
 
@@ -571,9 +839,46 @@ export function Ferramentas({ onPerguntar, initialTool: initialToolRaw = 'campo'
     }
   }, [instrumento]);
 
+  const [tocandoId, setTocandoId] = useState<string | null>(null);
+  const [passo, setPasso] = useState(-1);
+  const tokenRef = useRef(0);
+
+  const parar = () => {
+    tokenRef.current += 1;
+    pararTudo();
+    setTocandoId(null);
+    setPasso(-1);
+  };
+
+  const alternar = (id: string, executar: (onPasso: (indice: number) => void) => Promise<void>) => {
+    if (tocandoId === id) {
+      parar();
+      return;
+    }
+    pararTudo();
+    const token = tokenRef.current + 1;
+    tokenRef.current = token;
+    setTocandoId(id);
+    setPasso(-1);
+    void executar((indice) => {
+      if (tokenRef.current === token) setPasso(indice);
+    }).finally(() => {
+      if (tokenRef.current === token) {
+        setTocandoId(null);
+        setPasso(-1);
+      }
+    });
+  };
+
+  useEffect(() => () => { pararTudo(); }, []);
+
   const ctx: ContextoFerramenta = {
     instrumento,
     onPerguntar,
+    tocandoId,
+    passo,
+    alternar,
+    parar,
     montarAcorde: (cifra) => {
       setAcordeParaMontar(cifra);
       setMontarVersao((v) => v + 1);
@@ -595,7 +900,7 @@ export function Ferramentas({ onPerguntar, initialTool: initialToolRaw = 'campo'
               key={inst}
               type="button"
               aria-pressed={instrumento === inst}
-              onClick={() => setInstrumento(inst)}
+              onClick={() => { parar(); setInstrumento(inst); }}
               className={`rounded-full px-3 py-1.5 text-sm font-semibold text-white ${instrumento === inst ? 'bg-brand-gradient' : 'bg-white/10'}`}
             >
               {inst === 'piano' ? 'Piano' : 'Violão'}
@@ -611,7 +916,7 @@ export function Ferramentas({ onPerguntar, initialTool: initialToolRaw = 'campo'
             type="button"
             role="tab"
             aria-selected={ferramenta === f.id}
-            onClick={() => setFerramenta(f.id)}
+            onClick={() => { parar(); setFerramenta(f.id); }}
             className={`rounded-2xl p-3 text-left text-white ${ferramenta === f.id ? 'bg-brand-gradient' : 'bg-brand-card'}`}
           >
             <span className="material-symbols-rounded block text-2xl" aria-hidden="true">{f.icone}</span>
@@ -635,6 +940,7 @@ export function Ferramentas({ onPerguntar, initialTool: initialToolRaw = 'campo'
           />
         )}
         {ferramenta === 'escalas' && <FerramentaEscalas ctx={ctx} />}
+        {ferramenta === 'frases' && <FerramentaFrases ctx={ctx} />}
       </div>
 
       <footer className="border-t border-white/10 pt-3 text-center text-[11px] text-white/50">

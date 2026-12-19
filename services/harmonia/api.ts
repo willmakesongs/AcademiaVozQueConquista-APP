@@ -60,7 +60,7 @@ export interface HarmoniaPreferences {
 export const DEFAULT_PREFERENCES: HarmoniaPreferences = {
   nivel: 'iniciante',
   instrumento: 'violao',
-  ouvirEm: 'piano',
+  ouvirEm: 'violao',
 };
 
 export interface HarmoniaConversation {

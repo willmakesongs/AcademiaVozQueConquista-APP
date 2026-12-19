@@ -8,7 +8,7 @@ export interface NotaBraco {
   corda?: number;
   casa?: number;
   rotulo?: string;
-  destaque?: 'fundamental' | 'caracteristica' | 'nota';
+  destaque?: 'fundamental' | 'caracteristica' | 'nota' | 'tocando';
 }
 
 interface Props {
@@ -115,7 +115,9 @@ export default function BracoViolao({ notas, casas = [0, 12], onTocarNota, comZo
                       {nota && (
                         <span
                           className={`relative z-10 flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ${
-                            nota.destaque === 'fundamental'
+                            nota.destaque === 'tocando'
+                              ? 'bg-brand-gradient ring-4 ring-white scale-125'
+                              : nota.destaque === 'fundamental'
                               ? 'bg-brand-gradient ring-2 ring-white'
                               : nota.destaque === 'caracteristica'
                                 ? 'bg-brand-pink ring-2 ring-brand-pink ring-offset-2 ring-offset-brand-dark'
