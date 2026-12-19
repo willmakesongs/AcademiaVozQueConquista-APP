@@ -220,6 +220,9 @@ export default function TocarJunto() {
   const [publicando, setPublicando] = useState(false);
   const [marcadoEm, setMarcadoEm] = useState<number | null>(null);
   const [ouvindoPadrao, setOuvindoPadrao] = useState(false);
+  // Interface limpa: so o play e os compassos abertos. O resto vive em
+  // menus fechados, um de cada vez, para o aluno nao se perder rolando.
+  const [secaoAberta, setSecaoAberta] = useState<'musicas' | 'batida' | 'acordes' | 'ajustes' | 'editar' | null>(null);
   const audicaoPadraoRef = useRef(0);
   const [edicaoTexto, setEdicaoTexto] = useState('');
 
@@ -549,7 +552,7 @@ export default function TocarJunto() {
   };
   const abrirSalva = (id: string) => {
     const achada = salvas.find((s) => s.id === id);
-    if (achada) { setMusica(achada); setParteAlvoId(achada.partes[0]?.id ?? ''); setAviso(''); }
+    if (achada) { setMusica(achada); setParteAlvoId(achada.partes[0]?.id ?? ''); setAviso(''); setSecaoAberta(null); }
   };
   // ---- Biblioteca calibrada compartilhada ----
   const exemploBiblioteca: MusicaBiblioteca = {
@@ -603,6 +606,7 @@ export default function TocarJunto() {
     setParteAlvoId(partes[0]?.id ?? '');
     setModo(b.videoId ? 'video' : 'app');
     setAviso(`"${b.titulo}" aberta da biblioteca, já calibrada${b.calibradoPorNome ? ` por ${b.calibradoPorNome}` : ''}. É só apertar o play.`);
+    setSecaoAberta(null);
   };
 
   const publicarBiblioteca = async () => {
@@ -647,6 +651,7 @@ export default function TocarJunto() {
     setMusica({ id: novoId(), titulo: 'Nova música', bpm: 90, formula: 4, partes: [parte], capo: 0, transposicao: 0, offsetSeg: 0, batida: batidaPadrao(4), modoRepeticao: 'completa' });
     setParteAlvoId(parte.id);
     setModo('app');
+    setSecaoAberta('editar');
   };
 
   const aplicarProgressao = () => {
@@ -729,6 +734,7 @@ export default function TocarJunto() {
       });
       setParteAlvoId(partes[0].id);
       setModo('video');
+      setSecaoAberta(null);
       setAviso(dados.estruturaConhecida === false
         ? 'Rascunho gerado só com o ciclo principal, porque a estrutura completa dessa música eu não conheço com segurança e não vou inventar compassos. Confira os acordes, complete as partes e repetições no editor se quiser a música inteira, e calibre o tempo 1 uma vez. Depois salve a música.'
         : 'Rascunho gerado com a estrutura completa proposta. Confira os acordes e as repetições ouvindo a gravação, corrija o que estiver errado e calibre o tempo 1 uma vez. Depois salve a música.');
@@ -736,6 +742,7 @@ export default function TocarJunto() {
       setAviso('Não consegui gerar o rascunho agora. Confira se está logado como aluno ativo e tente de novo, ou monte a progressão no editor.');
       setMusica((m) => ({ ...m, videoId, videoUrl: linkYoutube.trim() }));
       setModo('video');
+      setSecaoAberta(null);
     } finally {
       setGerando(false);
     }
@@ -888,129 +895,51 @@ export default function TocarJunto() {
     setAviso('Acorde corrigido e guardado na música. Toque em Salvar música para manter no aparelho.');
   };
 
+
+  const cabecalhoSecao = (
+    id: 'musicas' | 'batida' | 'acordes' | 'ajustes' | 'editar',
+    titulo: string,
+    descricao: string,
+  ) => (
+    <button
+      onClick={() => setSecaoAberta((atual) => atual === id ? null : id)}
+      aria-expanded={secaoAberta === id}
+      className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition ${secaoAberta === id ? 'border-brand-vibe/60 bg-brand-vibe/10' : 'border-white/10 bg-white/5'}`}
+    >
+      <span className="min-w-0">
+        <span className="block text-base font-bold text-white">{titulo}</span>
+        <span className="block truncate text-xs text-gray-400">{descricao}</span>
+      </span>
+      <span className="shrink-0 text-xl font-black text-white" aria-hidden="true">{secaoAberta === id ? '▾' : '▸'}</span>
+    </button>
+  );
+
   return (
-    <section className="space-y-4">
-      <div>
-        <h2 className="text-xl font-bold text-white">Tocar junto</h2>
-        <p className="text-sm text-gray-400">
-          Monte a progressão ou cole o link do YouTube, aperte play e toque junto com os compassos andando.
+    <section className="space-y-3">
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold text-white">Tocar junto</h2>
+          <p className="truncate text-sm text-gray-300">
+            {musica.titulo}{musica.artista ? `, ${musica.artista}` : ''}
+          </p>
+        </div>
+        <p className="shrink-0 text-xs text-gray-400">
+          {musica.bpm} BPM{musica.capo > 0 ? ` · capo ${musica.capo}` : ''}
         </p>
       </div>
 
       <div className="flex w-full gap-1 rounded-2xl border border-white/10 bg-[#1A202C] p-1" role="tablist" aria-label="Modo do Tocar junto">
         <button onClick={() => { setModo('app'); }} aria-pressed={modo === 'app'}
           className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modo === 'app' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
-          Acompanhamento do app
+          Com o app
         </button>
         <button onClick={() => { setModo('video'); pararApp(); }} aria-pressed={modo === 'video'}
           className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modo === 'video' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
-          Vídeo original do YouTube
+          Com o vídeo
         </button>
       </div>
 
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
-        <p className="text-sm font-semibold text-white">Como a grade acompanha a música</p>
-        <div className="flex w-full gap-1 rounded-2xl border border-white/10 bg-[#1A202C] p-1" role="tablist" aria-label="Modo de repetição da grade">
-          <button onClick={() => setMusica((m) => ({ ...m, modoRepeticao: 'ciclo' }))} aria-pressed={modoRepeticao === 'ciclo'}
-            className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modoRepeticao === 'ciclo' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
-            Repetir o ciclo até o fim
-          </button>
-          <button onClick={() => setMusica((m) => ({ ...m, modoRepeticao: 'completa' }))} aria-pressed={modoRepeticao === 'completa'}
-            className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modoRepeticao === 'completa' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
-            Música completa
-          </button>
-        </div>
-        <p className="text-xs text-gray-400">
-          {modoRepeticao === 'ciclo'
-            ? 'Para músicas cíclicas, com os mesmos poucos acordes repetindo: a grade repete o ciclo até o fim da gravação.'
-            : 'Para músicas com começo, meio e fim: monte todas as partes com repetições no editor e a grade mostra o acorde real de cada momento até o último compasso.'}
-        </p>
-        <p className="text-xs font-semibold text-gray-200">
-          Grade com {itens.length} {itens.length === 1 ? 'compasso' : 'compassos'}
-          {modoRepeticao === 'ciclo' ? ' por ciclo' : ' no total'}, duração estimada de {formatarTempo(totalTempos * segPorTempo)} a {musica.bpm} BPM
-          {modoRepeticao === 'ciclo' ? ' por volta do ciclo' : ''}.
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <input value={musica.titulo} onChange={(e) => setMusica((m) => ({ ...m, titulo: e.target.value }))}
-          className={`${campo} min-w-[180px] flex-1 font-semibold`} aria-label="Nome da música" />
-        <button onClick={salvarMusica} className={`${botao} bg-brand-gradient text-white`}>Salvar música</button>
-        <button onClick={novaMusica} className={`${botao} bg-white/10 text-white`}>Nova</button>
-        {salvas.length > 0 && (
-          <select value="" onChange={(e) => abrirSalva(e.target.value)} className={campo} aria-label="Abrir música salva">
-            <option value="">Abrir salva…</option>
-            {salvas.map((s) => <option key={s.id} value={s.id}>{s.titulo}</option>)}
-          </select>
-        )}
-      </div>
-      {(musica.tom || musica.fonte) && (
-        <p className="text-xs text-gray-400">
-          {musica.tom ? `Tom estimado: ${musica.tom}. ` : ''}
-          {musica.fonte ? `Fonte do rascunho: ${musica.fonte}.` : ''}
-        </p>
-      )}
       {aviso && <p className="rounded-xl border border-brand-vibe/40 bg-brand-vibe/10 px-3 py-2 text-sm text-gray-100">{aviso}</p>}
-
-      {/* Biblioteca calibrada compartilhada da academia */}
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
-        <p className="text-sm font-semibold text-white">Biblioteca da academia</p>
-        <p className="text-xs text-gray-400">
-          Músicas calibradas pelo professor, prontas para tocar com a sincronia certa.
-          {bibliotecaCompartilhada
-            ? ' Biblioteca compartilhada ativa para todos os alunos.'
-            : ' Por enquanto em modo local de demonstração: a biblioteca compartilhada entra para todos os alunos quando a tabela for aplicada no banco.'}
-        </p>
-        <input value={buscaBiblioteca} onChange={(e) => setBuscaBiblioteca(e.target.value)}
-          placeholder="Buscar música na biblioteca" className={`${campo} w-full`} aria-label="Buscar música na biblioteca" />
-        <div className="space-y-1.5">
-          {bibliotecaFiltrada.map((b) => (
-            <button key={b.id} onClick={() => abrirDaBiblioteca(b)}
-              className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2.5 text-left transition hover:bg-white/10">
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-semibold text-white">
-                  {b.titulo}{b.artista ? `, ${b.artista}` : ''}
-                </span>
-                <span className="block text-xs text-gray-400">
-                  {b.modoRepeticao === 'ciclo' ? 'Repetir o ciclo' : 'Música completa'} · {b.bpm} BPM
-                  {b.capo > 0 ? ` · capo casa ${b.capo}` : ''}
-                  {b.calibradoPorNome ? ` · calibrada por ${b.calibradoPorNome}` : ''}
-                </span>
-              </span>
-              <span className="shrink-0 rounded-full bg-brand-gradient px-3 py-1 text-xs font-bold text-white">Tocar</span>
-            </button>
-          ))}
-          {bibliotecaFiltrada.length === 0 && (
-            <p className="text-xs text-gray-400">Nenhuma música encontrada com essa busca.</p>
-          )}
-        </div>
-        {papelBiblioteca?.podePublicar ? (
-          <button onClick={publicarBiblioteca} disabled={publicando}
-            className={`${botao} w-full bg-brand-gradient py-2.5 text-white disabled:opacity-50`}>
-            {publicando ? 'Publicando…' : musica.bibliotecaId
-              ? 'Atualizar esta música na biblioteca'
-              : 'Publicar esta música calibrada na biblioteca'}
-          </button>
-        ) : (
-          <p className="text-xs text-gray-500">
-            Quem publica e atualiza a biblioteca é o professor. Você abre a música e toca, já calibrada.
-          </p>
-        )}
-      </div>
-
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
-        <label className="text-sm font-semibold text-white" htmlFor="link-youtube-tocar">Link do YouTube para gerar a cifra</label>
-        <div className="flex gap-2">
-          <input id="link-youtube-tocar" value={linkYoutube} onChange={(e) => setLinkYoutube(e.target.value)}
-            placeholder="Cole o link da música" className={`${campo} flex-1`} inputMode="url" />
-          <button onClick={gerarRascunho} disabled={gerando} className={`${botao} bg-brand-gradient text-white disabled:opacity-50`}>
-            {gerando ? 'Gerando…' : 'Gerar cifra'}
-          </button>
-        </div>
-        <p className="text-xs leading-relaxed text-amber-200/90">
-          O assistente não ouve o áudio. A cifra é um rascunho pelo conhecimento da música e por songbooks consagrados, quando conhecidos. O professor confere e corrige, e a sincronização inicial é estimada até calibrar o tempo 1 uma vez.
-        </p>
-      </div>
 
       {modo === 'video' && musica.videoId && (
         <div className="space-y-2">
@@ -1027,9 +956,6 @@ export default function TocarJunto() {
               onLoad={apertarMao}
             />
           </div>
-          <p className="text-xs text-gray-300">
-            Para sair com som no iPhone, toque no <strong>play dentro do próprio vídeo</strong>. Se começar mudo, toque no ícone de alto-falante do vídeo ou no botão Ativar o som.
-          </p>
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={tocarVideo} className="flex-1 rounded-2xl bg-brand-gradient px-4 py-3.5 text-base font-bold text-white shadow-lg">
               {tocandoVideo ? 'Pausar vídeo e compassos' : 'Tocar com o vídeo'}
@@ -1041,53 +967,27 @@ export default function TocarJunto() {
               </button>
             )}
           </div>
-          {/* Calibrar sem sair da area do play, alcancavel com o polegar */}
-          <button onClick={marcarTempo1} aria-live="polite"
-            className={`w-full rounded-2xl px-4 py-3.5 text-base font-bold text-white shadow-lg transition ${marcadoEm !== null ? 'bg-emerald-500' : 'bg-brand-gradient'}`}>
-            {marcadoEm !== null
-              ? `Tempo 1 marcado em ${formatarTempo(marcadoEm)} ✓`
-              : 'Marcar o tempo 1 agora'}
-          </button>
-          <div className="flex items-center gap-1.5" aria-label="Ajuste fino da sincronização">
-            <span className="text-xs text-gray-400">Ajuste fino:</span>
-            {[-0.5, -0.1, 0.1, 0.5].map((d) => (
-              <button key={d} className={`${botao} flex-1 bg-white/10 text-white`} onClick={() => ajustarOffset(d)}>
-                {d > 0 ? `+${String(d).replace('.', ',')}s` : `${String(d).replace('.', ',')}s`}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm text-gray-200">
-            <label className="flex items-center gap-2">
-              Volume
-              <input type="range" min={0} max={100} value={volume} className="w-28 accent-[#FF00BC]"
-                onChange={(e) => { const v = Number(e.target.value); setVolume(v); comando('setVolume', [v]); if (v > 0) comando('unMute'); }} />
-              {volume}%
-            </label>
-            <button onClick={() => { const novo = !mudo; setMudo(novo); comando(novo ? 'mute' : 'unMute'); if (!novo) comando('setVolume', [volume]); }}
-              className={`${botao} bg-white/10 text-white`}>{mudo ? 'Desmutar' : 'Mudo'}</button>
-            {[0.75, 1, 1.25].map((v) => (
-              <button key={v} onClick={() => { setVelocidade(v); comando('setPlaybackRate', [v]); }}
-                className={`${botao} ${velocidade === v ? 'bg-brand-gradient text-white' : 'bg-white/10 text-gray-300'}`}>
-                {String(v).replace('.', ',')}x
-              </button>
-            ))}
-            <span className="text-gray-400">Vídeo em {formatarTempo(posVideo)}</span>
-          </div>
-          <p className="rounded-xl bg-white/5 px-3 py-2 text-xs text-gray-300">
-            Diagnóstico do player: {diagnostico}
-            {playerRespondeu ? ' Player respondendo.' : ' Player ainda sem responder, grade pelo relógio interno.'}
-          </p>
-          {semResposta && (
-            <p className="rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
-              O vídeo está demorando para responder aqui dentro, mas continua visível e tocável acima. Toque no play dentro dele.{' '}
-              <a className="font-semibold underline" href={musica.videoUrl ?? `https://youtu.be/${musica.videoId}`} target="_blank" rel="noreferrer">Abrir no YouTube</a>
-            </p>
-          )}
         </div>
       )}
       {modo === 'video' && !musica.videoId && (
-        <p className="rounded-xl bg-white/5 px-3 py-3 text-sm text-gray-300">Cole o link do YouTube acima para carregar o vídeo original aqui.</p>
+        <p className="rounded-xl bg-white/5 px-3 py-3 text-sm text-gray-300">Abra o menu Músicas aqui embaixo e cole o link do YouTube para carregar o vídeo.</p>
       )}
+
+        {modo === 'app' && (
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <button onClick={tocarApp} className="flex-1 rounded-2xl bg-brand-gradient px-4 py-3.5 text-base font-bold text-white shadow-lg">
+                {tocandoApp ? 'Pausar' : posTempos < 0 ? 'Contando…' : 'Tocar junto'}
+              </button>
+              <button onClick={pararApp} className="rounded-2xl bg-white/10 px-4 py-3.5 font-bold text-white">Parar</button>
+            </div>
+            {posTempos < 0 && tocandoApp && (
+              <p className="text-center text-3xl font-black text-white">{Math.ceil(-posTempos)}</p>
+            )}
+            <input type="range" min={0} max={Math.max(1, totalTempos)} step={0.1} value={Math.max(0, posAppNoCiclo)}
+              className="w-full accent-[#FF00BC]" aria-label="Posição na música"
+              onChange={(e) => { const v = cicloDe(posTempos) * totalTempos + Number(e.target.value); setPosTempos(v); inicioAppRef.current = { real: performance.now(), pos: v }; ultimoCompassoRef.current = -1; ultimaSubAgendadaRef.current = -999; pararTudo(); }} />          </div>
+        )}
 
       {/* Faixa de compassos estilo play along */}
       <div className="space-y-2">
@@ -1176,11 +1076,95 @@ export default function TocarJunto() {
             Música encerrada: a grade chegou ao último compasso e parou aqui, sem repetir sozinha. Toque num compasso para voltar ou troque para Repetir o ciclo se a música for cíclica.
           </p>
         )}
-        <p className="text-xs text-gray-400">{modoRepeticao === 'ciclo'
-          ? 'A faixa caminha sozinha com a música, a linha branca mostra o momento exato dentro do compasso e a progressão repete em ciclo até o fim da música. Se rolar com o dedo, ela espera alguns segundos e volta a acompanhar.'
-          : 'A faixa caminha sozinha com a música e a linha branca mostra o momento exato dentro do compasso, com o acorde real de cada momento até o último compasso. Se rolar com o dedo, ela espera alguns segundos e volta a acompanhar.'}</p>
+      </div>
 
-        {/* Padrao de batida */}
+      <div className="space-y-2">
+        {cabecalhoSecao('musicas', 'Músicas', 'Biblioteca da academia, salvar e link do YouTube')}
+        {secaoAberta === 'musicas' && (
+          <div className="space-y-3">
+      {/* Biblioteca calibrada compartilhada da academia */}
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
+        <p className="text-sm font-semibold text-white">Biblioteca da academia</p>
+        <p className="text-xs text-gray-400">
+          Músicas calibradas pelo professor, prontas para tocar com a sincronia certa.
+          {bibliotecaCompartilhada
+            ? ' Biblioteca compartilhada ativa para todos os alunos.'
+            : ' Por enquanto em modo local de demonstração: a biblioteca compartilhada entra para todos os alunos quando a tabela for aplicada no banco.'}
+        </p>
+        <input value={buscaBiblioteca} onChange={(e) => setBuscaBiblioteca(e.target.value)}
+          placeholder="Buscar música na biblioteca" className={`${campo} w-full`} aria-label="Buscar música na biblioteca" />
+        <div className="space-y-1.5">
+          {bibliotecaFiltrada.map((b) => (
+            <button key={b.id} onClick={() => abrirDaBiblioteca(b)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2.5 text-left transition hover:bg-white/10">
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold text-white">
+                  {b.titulo}{b.artista ? `, ${b.artista}` : ''}
+                </span>
+                <span className="block text-xs text-gray-400">
+                  {b.modoRepeticao === 'ciclo' ? 'Repetir o ciclo' : 'Música completa'} · {b.bpm} BPM
+                  {b.capo > 0 ? ` · capo casa ${b.capo}` : ''}
+                  {b.calibradoPorNome ? ` · calibrada por ${b.calibradoPorNome}` : ''}
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full bg-brand-gradient px-3 py-1 text-xs font-bold text-white">Tocar</span>
+            </button>
+          ))}
+          {bibliotecaFiltrada.length === 0 && (
+            <p className="text-xs text-gray-400">Nenhuma música encontrada com essa busca.</p>
+          )}
+        </div>
+        {papelBiblioteca?.podePublicar ? (
+          <button onClick={publicarBiblioteca} disabled={publicando}
+            className={`${botao} w-full bg-brand-gradient py-2.5 text-white disabled:opacity-50`}>
+            {publicando ? 'Publicando…' : musica.bibliotecaId
+              ? 'Atualizar esta música na biblioteca'
+              : 'Publicar esta música calibrada na biblioteca'}
+          </button>
+        ) : (
+          <p className="text-xs text-gray-500">
+            Quem publica e atualiza a biblioteca é o professor. Você abre a música e toca, já calibrada.
+          </p>
+        )}
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
+        <label className="text-sm font-semibold text-white" htmlFor="link-youtube-tocar">Link do YouTube para gerar a cifra</label>
+        <div className="flex gap-2">
+          <input id="link-youtube-tocar" value={linkYoutube} onChange={(e) => setLinkYoutube(e.target.value)}
+            placeholder="Cole o link da música" className={`${campo} flex-1`} inputMode="url" />
+          <button onClick={gerarRascunho} disabled={gerando} className={`${botao} bg-brand-gradient text-white disabled:opacity-50`}>
+            {gerando ? 'Gerando…' : 'Gerar cifra'}
+          </button>
+        </div>
+        <p className="text-xs leading-relaxed text-amber-200/90">
+          O assistente não ouve o áudio. A cifra é um rascunho pelo conhecimento da música e por songbooks consagrados, quando conhecidos. O professor confere e corrige, e a sincronização inicial é estimada até calibrar o tempo 1 uma vez.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={musica.titulo} onChange={(e) => setMusica((m) => ({ ...m, titulo: e.target.value }))}
+          className={`${campo} min-w-[180px] flex-1 font-semibold`} aria-label="Nome da música" />
+        <button onClick={salvarMusica} className={`${botao} bg-brand-gradient text-white`}>Salvar música</button>
+        <button onClick={novaMusica} className={`${botao} bg-white/10 text-white`}>Nova</button>
+        {salvas.length > 0 && (
+          <select value="" onChange={(e) => abrirSalva(e.target.value)} className={campo} aria-label="Abrir música salva">
+            <option value="">Abrir salva…</option>
+            {salvas.map((s) => <option key={s.id} value={s.id}>{s.titulo}</option>)}
+          </select>
+        )}
+      </div>
+      {(musica.tom || musica.fonte) && (
+        <p className="text-xs text-gray-400">
+          {musica.tom ? `Tom estimado: ${musica.tom}. ` : ''}
+          {musica.fonte ? `Fonte do rascunho: ${musica.fonte}.` : ''}
+        </p>
+      )}
+          </div>
+        )}
+
+        {cabecalhoSecao('batida', 'Batida', 'Setinhas de descida, subida e fantasma')}
+        {secaoAberta === 'batida' && (
         <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-white">Padrão de batida</p>
@@ -1214,8 +1198,10 @@ export default function TocarJunto() {
             cada casa toca no seu tempo, com a descida cheia, a subida mais leve e a fantasma percussiva.
           </p>
         </div>
+        )}
 
-        {/* Diagramas atual e proximo */}
+        {cabecalhoSecao('acordes', 'Acordes', 'Desenho do acorde atual e do próximo')}
+        {secaoAberta === 'acordes' && (
         <div className="grid grid-cols-2 gap-3">
           {[{ titulo: 'Acorde atual', cifra: cifraAtual, forma: formaAtual, info: infoAtual },
             { titulo: 'Próximo acorde', cifra: cifraProxima, forma: formaProxima, info: infoProxima }].map((d) => (
@@ -1229,33 +1215,41 @@ export default function TocarJunto() {
               )}
             </div>
           ))}
+        </div>        )}
+
+        {cabecalhoSecao('ajustes', 'Ajustes', 'Velocidade, tom, volume e sincronização')}
+        {secaoAberta === 'ajustes' && (
+          <div className="space-y-3">
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
+        <p className="text-sm font-semibold text-white">Como a grade acompanha a música</p>
+        <div className="flex w-full gap-1 rounded-2xl border border-white/10 bg-[#1A202C] p-1" role="tablist" aria-label="Modo de repetição da grade">
+          <button onClick={() => setMusica((m) => ({ ...m, modoRepeticao: 'ciclo' }))} aria-pressed={modoRepeticao === 'ciclo'}
+            className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modoRepeticao === 'ciclo' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
+            Repetir o ciclo até o fim
+          </button>
+          <button onClick={() => setMusica((m) => ({ ...m, modoRepeticao: 'completa' }))} aria-pressed={modoRepeticao === 'completa'}
+            className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modoRepeticao === 'completa' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
+            Música completa
+          </button>
         </div>
+        <p className="text-xs text-gray-400">
+          {modoRepeticao === 'ciclo'
+            ? 'Para músicas cíclicas, com os mesmos poucos acordes repetindo: a grade repete o ciclo até o fim da gravação.'
+            : 'Para músicas com começo, meio e fim: monte todas as partes com repetições no editor e a grade mostra o acorde real de cada momento até o último compasso.'}
+        </p>
+        <p className="text-xs font-semibold text-gray-200">
+          Grade com {itens.length} {itens.length === 1 ? 'compasso' : 'compassos'}
+          {modoRepeticao === 'ciclo' ? ' por ciclo' : ' no total'}, duração estimada de {formatarTempo(totalTempos * segPorTempo)} a {musica.bpm} BPM
+          {modoRepeticao === 'ciclo' ? ' por volta do ciclo' : ''}.
+        </p>
       </div>
 
-      {/* Controles gerais */}
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-3">
-        {modo === 'app' && (
-          <div className="space-y-2">
-            <div className="flex gap-2">
-              <button onClick={tocarApp} className="flex-1 rounded-2xl bg-brand-gradient px-4 py-3.5 text-base font-bold text-white shadow-lg">
-                {tocandoApp ? 'Pausar' : posTempos < 0 ? 'Contando…' : 'Tocar junto'}
-              </button>
-              <button onClick={pararApp} className="rounded-2xl bg-white/10 px-4 py-3.5 font-bold text-white">Parar</button>
-            </div>
-            {posTempos < 0 && tocandoApp && (
-              <p className="text-center text-3xl font-black text-white">{Math.ceil(-posTempos)}</p>
-            )}
-            <input type="range" min={0} max={Math.max(1, totalTempos)} step={0.1} value={Math.max(0, posAppNoCiclo)}
-              className="w-full accent-[#FF00BC]" aria-label="Posição na música"
-              onChange={(e) => { const v = cicloDe(posTempos) * totalTempos + Number(e.target.value); setPosTempos(v); inicioAppRef.current = { real: performance.now(), pos: v }; ultimoCompassoRef.current = -1; ultimaSubAgendadaRef.current = -999; pararTudo(); }} />
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-3">
             <div className="flex flex-wrap gap-4 text-sm text-gray-200">
               <label className="flex items-center gap-2"><input type="checkbox" checked={acompanhamento} onChange={(e) => setAcompanhamento(e.target.checked)} className="accent-[#FF00BC]" /> Acompanhamento</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={metronomo} onChange={(e) => setMetronomo(e.target.checked)} className="accent-[#FF00BC]" /> Metrônomo</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={contagem} onChange={(e) => setContagem(e.target.checked)} className="accent-[#FF00BC]" /> Contagem de entrada</label>
             </div>
-          </div>
-        )}
-
         <div className="flex flex-wrap items-center gap-3 text-sm text-gray-200">
           <label className="flex items-center gap-2">BPM
             <input type="number" min={40} max={240} value={musica.bpm} className={`${campo} w-20`}
@@ -1298,8 +1292,54 @@ export default function TocarJunto() {
         {musica.transposicao !== 0 && modo === 'video' && (
           <p className="text-xs text-amber-200/90">A transposição muda a cifra e os diagramas, mas não muda o tom do áudio original do YouTube. No acompanhamento do app, ela muda o som também.</p>
         )}
-      </div>
-
+            </div>
+            {modo === 'video' && musica.videoId && (
+              <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
+                <p className="text-sm font-semibold text-white">Vídeo e sincronização</p>
+          {/* Calibrar sem sair da area do play, alcancavel com o polegar */}
+          <button onClick={marcarTempo1} aria-live="polite"
+            className={`w-full rounded-2xl px-4 py-3.5 text-base font-bold text-white shadow-lg transition ${marcadoEm !== null ? 'bg-emerald-500' : 'bg-brand-gradient'}`}>
+            {marcadoEm !== null
+              ? `Tempo 1 marcado em ${formatarTempo(marcadoEm)} ✓`
+              : 'Marcar o tempo 1 agora'}
+          </button>
+          <div className="flex items-center gap-1.5" aria-label="Ajuste fino da sincronização">
+            <span className="text-xs text-gray-400">Ajuste fino:</span>
+            {[-0.5, -0.1, 0.1, 0.5].map((d) => (
+              <button key={d} className={`${botao} flex-1 bg-white/10 text-white`} onClick={() => ajustarOffset(d)}>
+                {d > 0 ? `+${String(d).replace('.', ',')}s` : `${String(d).replace('.', ',')}s`}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-sm text-gray-200">
+            <label className="flex items-center gap-2">
+              Volume
+              <input type="range" min={0} max={100} value={volume} className="w-28 accent-[#FF00BC]"
+                onChange={(e) => { const v = Number(e.target.value); setVolume(v); comando('setVolume', [v]); if (v > 0) comando('unMute'); }} />
+              {volume}%
+            </label>
+            <button onClick={() => { const novo = !mudo; setMudo(novo); comando(novo ? 'mute' : 'unMute'); if (!novo) comando('setVolume', [volume]); }}
+              className={`${botao} bg-white/10 text-white`}>{mudo ? 'Desmutar' : 'Mudo'}</button>
+            {[0.75, 1, 1.25].map((v) => (
+              <button key={v} onClick={() => { setVelocidade(v); comando('setPlaybackRate', [v]); }}
+                className={`${botao} ${velocidade === v ? 'bg-brand-gradient text-white' : 'bg-white/10 text-gray-300'}`}>
+                {String(v).replace('.', ',')}x
+              </button>
+            ))}
+            <span className="text-gray-400">Vídeo em {formatarTempo(posVideo)}</span>
+          </div>
+          <p className="rounded-xl bg-white/5 px-3 py-2 text-xs text-gray-300">
+            Diagnóstico do player: {diagnostico}
+            {playerRespondeu ? ' Player respondendo.' : ' Player ainda sem responder, grade pelo relógio interno.'}
+          </p>
+          {semResposta && (
+            <p className="rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
+              O vídeo está demorando para responder aqui dentro, mas continua visível e tocável acima. Toque no play dentro dele.{' '}
+              <a className="font-semibold underline" href={musica.videoUrl ?? `https://youtu.be/${musica.videoId}`} target="_blank" rel="noreferrer">Abrir no YouTube</a>
+            </p>
+          )}
+              </div>
+            )}
       {/* Calibracao do video */}
       {modo === 'video' && (
         <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
@@ -1338,8 +1378,11 @@ export default function TocarJunto() {
           )}
         </div>
       )}
+          </div>
+        )}
 
-      {/* Editor de progressao */}
+        {cabecalhoSecao('editar', 'Editar a música', 'Partes, refrão e acordes de cada compasso')}
+        {secaoAberta === 'editar' && (
       <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-3">
         <p className="text-sm font-semibold text-white">Editor da progressão</p>
         <div className="flex flex-wrap gap-2">
@@ -1406,7 +1449,9 @@ export default function TocarJunto() {
           onClick={() => atualizar((m) => ({ ...m, partes: [...m.partes, { id: novoId(), nome: `Parte ${m.partes.length + 1}`, compassos: [comp('C', m.formula)] }] }))}>
           + Nova parte
         </button>
+      </div>        )}
       </div>
     </section>
+
   );
 }
