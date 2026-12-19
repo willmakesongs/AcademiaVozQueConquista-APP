@@ -514,6 +514,64 @@ export default function TocarJunto() {
   const subdivisaoAtual = ((Math.floor(posAtualTempos * 2) % musica.batida.length) + musica.batida.length) % musica.batida.length;
   const tocando = modo === 'video' ? tocandoVideo : tocandoApp;
 
+  // ---- Faixa de compassos que caminha junto ----
+  // A faixa rola sozinha mantendo o marcador de posicao perto do centro.
+  // Se o aluno rolar com o dedo, o acompanhamento pausa por alguns
+  // segundos e depois retoma, sem lutar com o toque dele.
+  const faixaRef = useRef<HTMLDivElement | null>(null);
+  const compassoRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const pausaManualAteRef = useRef(0);
+  const [seguindo, setSeguindo] = useState(true);
+
+  const fracaoNoCompasso = itemAtual
+    ? Math.min(1, Math.max(0, (posAtualTempos - itemAtual.inicioTempos) / Math.max(1, itemAtual.compasso.tempos)))
+    : 0;
+
+  const centrarMarcador = useCallback((suave: boolean) => {
+    const faixa = faixaRef.current;
+    const el = compassoRefs.current[idxAtual];
+    if (!faixa || !el || idxAtual < 0) return;
+    const alvo = el.offsetLeft + el.offsetWidth * fracaoNoCompasso - faixa.clientWidth / 2;
+    const maximo = faixa.scrollWidth - faixa.clientWidth;
+    faixa.scrollTo({ left: Math.min(Math.max(0, alvo), Math.max(0, maximo)), behavior: suave ? 'smooth' : 'auto' });
+  }, [idxAtual, fracaoNoCompasso]);
+
+  // Caminhada continua: a cada avanco da posicao, a faixa acompanha.
+  useEffect(() => {
+    if (!tocando || idxAtual < 0) return;
+    if (Date.now() < pausaManualAteRef.current) return;
+    centrarMarcador(false);
+  }, [posAtualTempos, tocando, idxAtual, centrarMarcador]);
+
+  // Ao buscar clicando num compasso, pausar ou retomar, recentra suave.
+  useEffect(() => {
+    if (idxAtual < 0 || Date.now() < pausaManualAteRef.current) return;
+    centrarMarcador(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idxAtual, modo]);
+
+  // Retoma o acompanhamento depois da pausa manual.
+  useEffect(() => {
+    if (seguindo) return;
+    const id = setInterval(() => {
+      if (Date.now() >= pausaManualAteRef.current) {
+        setSeguindo(true);
+        centrarMarcador(true);
+      }
+    }, 500);
+    return () => clearInterval(id);
+  }, [seguindo, centrarMarcador]);
+
+  const pausarAcompanhamento = () => {
+    pausaManualAteRef.current = Date.now() + 4000;
+    setSeguindo(false);
+  };
+  const voltarAoCompassoAtual = () => {
+    pausaManualAteRef.current = 0;
+    setSeguindo(true);
+    centrarMarcador(true);
+  };
+
   const botao = 'rounded-xl px-3 py-2 text-sm font-semibold transition';
   const campo = 'rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-sm text-white outline-none focus:border-brand-vibe';
 
@@ -672,31 +730,59 @@ export default function TocarJunto() {
           </div>
         )}
 
-        <div className="flex gap-1.5 overflow-x-auto pb-2" aria-label="Compassos da música">
-          {itens.map((item, idx) => {
-            const ativo = idx === idxAtual && tocando;
-            const cifra = transporCifra(item.compasso.acorde, musica.transposicao);
-            return (
-              <button
-                key={item.compasso.id}
-                onClick={() => {
-                  if (modo === 'video') buscarVideo(inicioSegItem(idx));
-                  else { setPosTempos(item.inicioTempos); inicioAppRef.current = { real: performance.now(), pos: item.inicioTempos }; ultimoCompassoRef.current = -1; }
-                }}
-                className={`min-w-[76px] shrink-0 rounded-xl border px-2 py-2 text-left transition ${ativo ? 'border-white bg-brand-gradient text-white shadow-lg scale-[1.03]' : 'border-white/10 bg-white/5 text-gray-200'}`}
-                title={modo === 'video' ? 'Toque para pular o vídeo para este compasso' : 'Toque para ir a este compasso'}
-              >
-                <span className="block text-[10px] uppercase tracking-wide opacity-70">{item.parte.nome} · {item.compIdx + 1}</span>
-                <span className="block text-xl font-black leading-tight">{cifra}</span>
-                <span className="mt-1 flex gap-1">
-                  {Array.from({ length: item.compasso.tempos }, (_, t) => (
-                    <span key={t} className={`h-2.5 w-1 -skew-x-12 rounded-sm ${ativo && Math.floor(posAtualTempos - item.inicioTempos) === t ? 'bg-white' : 'bg-white/30'}`} />
-                  ))}
-                </span>
-              </button>
-            );
-          })}
+        <div className="relative">
+          <div
+            ref={faixaRef}
+            className="flex gap-1.5 overflow-x-auto pb-2"
+            aria-label="Compassos da música"
+            onTouchStart={pausarAcompanhamento}
+            onWheel={pausarAcompanhamento}
+            onPointerDown={(e) => { if (e.pointerType === 'mouse') pausarAcompanhamento(); }}
+          >
+            {itens.map((item, idx) => {
+              const ativo = idx === idxAtual && tocando;
+              const proximo = idx === idxAtual + 1 && tocando;
+              const cifra = transporCifra(item.compasso.acorde, musica.transposicao);
+              const fracao = idx === idxAtual ? fracaoNoCompasso : 0;
+              return (
+                <button
+                  key={item.compasso.id}
+                  ref={(el) => { compassoRefs.current[idx] = el; }}
+                  onClick={() => {
+                    voltarAoCompassoAtual();
+                    if (modo === 'video') buscarVideo(inicioSegItem(idx));
+                    else { setPosTempos(item.inicioTempos); inicioAppRef.current = { real: performance.now(), pos: item.inicioTempos }; ultimoCompassoRef.current = -1; }
+                  }}
+                  className={`relative min-w-[76px] shrink-0 overflow-hidden rounded-xl border px-2 py-2 text-left transition ${ativo ? 'border-white bg-brand-gradient text-white shadow-lg scale-[1.03]' : proximo ? 'border-brand-vibe/70 bg-white/10 text-gray-100' : 'border-white/10 bg-white/5 text-gray-200'}`}
+                  title={modo === 'video' ? 'Toque para pular o vídeo para este compasso' : 'Toque para ir a este compasso'}
+                >
+                  {idx === idxAtual && (tocando || posAtualTempos > 0) && (
+                    <>
+                      <span className="pointer-events-none absolute inset-y-0 left-0 bg-white/25" style={{ width: `${fracao * 100}%` }} aria-hidden="true" />
+                      <span className="pointer-events-none absolute inset-y-0 w-[3px] -translate-x-1/2 bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]" style={{ left: `${fracao * 100}%` }} aria-hidden="true" />
+                    </>
+                  )}
+                  <span className="relative block text-[10px] uppercase tracking-wide opacity-70">{item.parte.nome} · {item.compIdx + 1}</span>
+                  <span className="relative block text-xl font-black leading-tight">{cifra}</span>
+                  <span className="relative mt-1 flex gap-1">
+                    {Array.from({ length: item.compasso.tempos }, (_, t) => (
+                      <span key={t} className={`h-2.5 w-1 -skew-x-12 rounded-sm ${ativo && Math.floor(posAtualTempos - item.inicioTempos) === t ? 'bg-white' : 'bg-white/30'}`} />
+                    ))}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {tocando && !seguindo && (
+            <button
+              onClick={voltarAoCompassoAtual}
+              className="absolute bottom-3 right-1 rounded-full bg-brand-gradient px-3 py-1.5 text-xs font-bold text-white shadow-lg"
+            >
+              Voltar ao compasso atual
+            </button>
+          )}
         </div>
+        <p className="text-xs text-gray-400">A faixa caminha sozinha com a música e a linha branca mostra o momento exato dentro do compasso. Se rolar com o dedo, ela espera alguns segundos e volta a acompanhar.</p>
 
         {/* Padrao de batida */}
         <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
