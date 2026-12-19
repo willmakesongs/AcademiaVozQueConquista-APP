@@ -94,17 +94,30 @@ function formatarTempo(seg: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** Diagrama pequeno de violao, forma mais simples do acorde. */
-function MiniDiagrama({ acorde }: { acorde: AcordeInfo }) {
+/**
+ * Diagrama pequeno de violao, forma mais simples do acorde.
+ * Com capotraste, o acorde recebido ja e a forma montada, e o desenho
+ * e relativo ao capo: o capo faz o papel da pestana da casa zero e as
+ * casas sao contadas a partir dele.
+ */
+function MiniDiagrama({ acorde, capo = 0 }: { acorde: AcordeInfo; capo?: number }) {
   const forma = useMemo(() => {
     const formas = formasCAGED(acorde);
+    const abertas = (f: typeof formas[number]) => f.cordas.filter((c) => c.casa === 0).length;
+    const tocadas = (f: typeof formas[number]) => f.cordas.filter((c) => c.casa >= 0).length;
+    const soma = (f: typeof formas[number]) => f.cordas.reduce((s, c) => s + Math.max(0, c.casa), 0);
+    const ordemClassica = ['A', 'E', 'D', 'G', 'C'];
     return [...formas].sort((a, b) =>
-      a.cordas.reduce((s, c) => s + Math.max(0, c.casa), 0) -
-      b.cordas.reduce((s, c) => s + Math.max(0, c.casa), 0))[0];
+      abertas(b) - abertas(a) ||
+      a.casaInicial - b.casaInicial ||
+      tocadas(b) - tocadas(a) ||
+      ordemClassica.indexOf(a.nome) - ordemClassica.indexOf(b.nome) ||
+      soma(a) - soma(b))[0];
   }, [acorde]);
   if (!forma) return null;
   const pressionadas = forma.cordas.map((c) => c.casa).filter((c) => c > 0);
-  const topo = pressionadas.length ? Math.min(...pressionadas) : 1;
+  const maiorCasa = pressionadas.length ? Math.max(...pressionadas) : 1;
+  const topo = maiorCasa <= 4 ? 1 : Math.min(...pressionadas);
   const linhas = [0, 1, 2, 3].map((i) => topo + i);
   return (
     <div className="mx-auto w-[104px]">
@@ -116,7 +129,12 @@ function MiniDiagrama({ acorde }: { acorde: AcordeInfo }) {
         ))}
       </div>
       <div className="relative border-l border-r border-white/40" style={{ height: 88 }}>
-        {topo === 1 && <div className="absolute left-0 right-0 top-0 h-1 bg-white/80" />}
+        {topo === 1 && capo > 0 && (
+          <div className="absolute -left-1 -right-1 top-0 z-10 flex h-2 items-center justify-center rounded-full bg-brand-gradient">
+            <span className="absolute -right-9 text-[9px] font-bold text-white/70">capo {capo}</span>
+          </div>
+        )}
+        {topo === 1 && capo === 0 && <div className="absolute left-0 right-0 top-0 h-1 bg-white/80" />}
         {linhas.map((casa, i) => (
           <div key={casa} className="absolute left-0 right-0 border-t border-white/25" style={{ top: (i + 1) * 22 }}>
             <span className="absolute -left-5 -top-2 text-[9px] text-white/50">{casa}ª</span>
@@ -817,7 +835,7 @@ export default function TocarJunto() {
               <p className="text-xs uppercase tracking-wide text-gray-400">{d.titulo}</p>
               <p className="text-2xl font-black text-white">{d.cifra || '—'}</p>
               {musica.capo > 0 && d.cifra && <p className="text-[11px] text-gray-400">forma de {d.forma}, capo {musica.capo}</p>}
-              {d.info && instrumento === 'violao' && <MiniDiagrama acorde={parseAcorde(d.forma) ?? d.info} />}
+              {d.info && instrumento === 'violao' && <MiniDiagrama acorde={parseAcorde(d.forma) ?? d.info} capo={musica.capo} />}
               {d.info && instrumento === 'piano' && (
                 <TecladoPiano notasTocadas={midisDoAcorde(d.info).map((midi) => ({ midi }))} comZoom={false} altura={96} oitavas={2} />
               )}

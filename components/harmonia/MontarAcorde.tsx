@@ -45,7 +45,8 @@ function DiagramaViolao({ forma, escala, acorde, visualizacao }: { forma: FormaC
   const ehFundamental = (corda: FormaCAGED['cordas'][number]) =>
     corda.midi !== undefined && intervaloNoAcorde(acorde, corda.midi).ehFundamental;
   const casasPressionadas = forma.cordas.map((c) => c.casa).filter((c) => c > 0);
-  const casaTopo = casasPressionadas.length ? Math.min(...casasPressionadas) : 1;
+  const maiorCasa = casasPressionadas.length ? Math.max(...casasPressionadas) : 1;
+  const casaTopo = maiorCasa <= 4 ? 1 : Math.min(...casasPressionadas);
   const casaBase = Math.max(...casasPressionadas, casaTopo + 3);
   const linhas: number[] = [];
   for (let casa = casaTopo; casa <= Math.max(casaBase, casaTopo + 3); casa++) linhas.push(casa);
