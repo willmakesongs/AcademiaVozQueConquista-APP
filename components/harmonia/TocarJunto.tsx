@@ -1184,7 +1184,7 @@ export default function TocarJunto() {
         <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-white">Padrão de batida</p>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               <button className={`${botao} bg-white/10 text-gray-200`} onClick={() => setMusica((m) => ({ ...m, batida: Array.from({ length: m.formula * 2 }, (_, i) => i % 2 === 0 ? 'baixo' : 'pausa') }))}>Só baixo</button>
               <button className={`${botao} bg-white/10 text-gray-200`} onClick={() => setMusica((m) => ({ ...m, batida: Array.from({ length: m.formula * 2 }, (_, i) => i % 2 === 0 ? 'baixo' : 'cima') }))}>Baixo e cima</button>
               <button className={`${botao} bg-white/10 text-gray-200`} onClick={() => setMusica((m) => ({ ...m, batida: batidaPadrao(m.formula) }))}>Padrão pop</button>
@@ -1195,14 +1195,14 @@ export default function TocarJunto() {
               </button>
             </div>
           </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-2 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, musica.batida.length)}, minmax(0, 1fr))` }}>
             {musica.batida.map((b, i) => (
               <button
                 key={i}
                 aria-label={`Batida ${i + 1}: ${ROTULO_BATIDA[b]}. Toque para trocar.`}
                 title={ROTULO_BATIDA[b]}
                 onClick={() => setMusica((m) => ({ ...m, batida: m.batida.map((x, j) => j === i ? proximaBatida(x) : x) }))}
-                className={`flex h-12 w-10 items-center justify-center rounded-xl font-black transition ${b === 'fantasma' ? 'text-lg' : 'text-2xl'} ${tocando && i === subdivisaoAtual ? 'bg-brand-gradient text-white scale-110 shadow-lg' : b === 'fantasma' ? 'bg-white/10 text-amber-200' : 'bg-white/5 text-gray-300'}`}
+                className={`flex h-12 w-full min-w-0 items-center justify-center rounded-xl px-0 font-black transition ${b === 'fantasma' ? (musica.batida.length > 8 ? 'text-sm' : 'text-lg') : (musica.batida.length > 8 ? 'text-xl' : 'text-2xl')} ${tocando && i === subdivisaoAtual ? 'bg-brand-gradient text-white scale-110 shadow-lg' : b === 'fantasma' ? 'bg-white/10 text-amber-200' : 'bg-white/5 text-gray-300'}`}
               >
                 {b === 'baixo' ? '↓' : b === 'cima' ? '↑' : b === 'fantasma' ? (i % 2 === 0 ? 'x↓' : 'x↑') : '·'}
               </button>
