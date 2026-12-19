@@ -1,11 +1,14 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
 import type { AcordeInfo, FormaCAGED, InstrumentoOuvir } from '../../services/harmonia/teoria';
 import {
   NOMES_DEDOS,
   TIPOS_ACORDE_COMUNS,
   TONS_MAIORES,
   formasCAGED,
+  intervaloNoAcorde,
   montarAcorde,
+  notaSoletradaNoAcorde,
   montagemPiano,
   parseAcorde,
   rotuloTipoAcorde,
@@ -23,8 +26,24 @@ interface Props {
 
 const NOMES_CORDAS = ['Mi grave', 'Lá', 'Ré', 'Sol', 'Si', 'Mi aguda'];
 
+export type VisualizacaoMontagem = 'digitacao' | 'notas' | 'intervalos';
+const VISUALIZACOES: { id: VisualizacaoMontagem; rotulo: string; ajuda: string }[] = [
+  { id: 'digitacao', rotulo: 'Digitação', ajuda: 'número do dedo em cada corda e tecla' },
+  { id: 'notas', rotulo: 'Notas', ajuda: 'nome da nota em cada corda e tecla' },
+  { id: 'intervalos', rotulo: 'Intervalos', ajuda: 'função de cada nota no acorde' },
+];
+
 /** Diagrama de acorde do violao, com dedo em cada corda e casa. */
-function DiagramaViolao({ forma, escala }: { forma: FormaCAGED; escala: number }) {
+function DiagramaViolao({ forma, escala, acorde, visualizacao }: { forma: FormaCAGED; escala: number; acorde: AcordeInfo; visualizacao: VisualizacaoMontagem }) {
+  const rotuloCorda = (corda: FormaCAGED['cordas'][number]) => {
+    if (corda.midi === undefined) return '';
+    const pc = ((corda.midi % 12) + 12) % 12;
+    if (visualizacao === 'notas') return notaSoletradaNoAcorde(acorde, pc, corda.midi);
+    if (visualizacao === 'intervalos') return intervaloNoAcorde(acorde, pc).curto;
+    return String(corda.dedo);
+  };
+  const ehFundamental = (corda: FormaCAGED['cordas'][number]) =>
+    corda.midi !== undefined && intervaloNoAcorde(acorde, corda.midi).ehFundamental;
   const casasPressionadas = forma.cordas.map((c) => c.casa).filter((c) => c > 0);
   const casaTopo = casasPressionadas.length ? Math.min(...casasPressionadas) : 1;
   const casaBase = Math.max(...casasPressionadas, casaTopo + 3);
@@ -37,8 +56,20 @@ function DiagramaViolao({ forma, escala }: { forma: FormaCAGED; escala: number }
     <div className="mx-auto" style={{ width: largura }}>
       <div className="grid grid-cols-6 text-center">
         {forma.cordas.map((corda) => (
-          <div key={corda.corda} className="text-sm font-bold text-white">
-            {corda.casa < 0 ? <span className="text-brand-pink">×</span> : corda.casa === 0 ? '○' : ' '}
+          <div key={corda.corda} className="flex justify-center pb-1">
+            {corda.casa < 0 ? (
+              <span className="text-base font-bold text-brand-pink" title="Corda abafada, não tocar">×</span>
+            ) : corda.casa === 0 ? (
+              <span
+                title={`Corda solta, nota ${corda.nota ?? ''}`}
+                className={`flex items-center justify-center rounded-full border-2 font-bold text-white ${ehFundamental(corda) ? 'border-white bg-brand-pink' : 'border-white/50 bg-white/10'}`}
+                style={{ width: 30 * escala, height: 30 * escala, fontSize: (visualizacao === 'digitacao' ? 14 : 12) * escala }}
+              >
+                {visualizacao === 'digitacao' ? '○' : rotuloCorda(corda)}
+              </span>
+            ) : (
+              <span style={{ width: 30 * escala, height: 30 * escala }} />
+            )}
           </div>
         ))}
       </div>
@@ -79,17 +110,17 @@ function DiagramaViolao({ forma, escala }: { forma: FormaCAGED; escala: number }
           corda.casa > 0 ? (
             <div
               key={corda.corda}
-              className="absolute z-10 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-brand-gradient font-bold text-white ring-2 ring-white/70"
+              className={`absolute z-10 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full font-bold text-white ${ehFundamental(corda) ? 'bg-brand-pink ring-4 ring-white' : 'bg-brand-gradient ring-2 ring-white/70'}`}
               style={{
                 left: `${(idx / 5) * 100}%`,
                 top: (corda.casa - casaTopo + 0.5) * alturaLinha,
                 width: 34 * escala,
                 height: 34 * escala,
-                fontSize: 16 * escala,
+                fontSize: (visualizacao === 'digitacao' ? 16 : 13) * escala,
               }}
               title={`Corda ${corda.corda}, casa ${corda.casa}, dedo ${corda.dedo}, nota ${corda.nota ?? ''}`}
             >
-              {corda.dedo}
+              {rotuloCorda(corda)}
             </div>
           ) : null,
         )}
@@ -122,6 +153,24 @@ export default function MontarAcorde({ acordeInicial = 'C', instrumento = 'viola
   const [inversao, setInversao] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [telaCheia, setTelaCheia] = useState(false);
+  const { user } = useAuth();
+  const chaveVisualizacao = `harmonia-montar-visualizacao:${user?.id || 'aparelho'}`;
+  const [visualizacao, setVisualizacao] = useState<VisualizacaoMontagem>(() => {
+    try {
+      const salvo = localStorage.getItem(chaveVisualizacao);
+      return salvo === 'notas' || salvo === 'intervalos' ? salvo : 'digitacao';
+    } catch { return 'digitacao'; }
+  });
+  useEffect(() => {
+    try {
+      const salvo = localStorage.getItem(chaveVisualizacao);
+      if (salvo === 'notas' || salvo === 'intervalos' || salvo === 'digitacao') setVisualizacao(salvo);
+    } catch { /* sem armazenamento, fica o padrao */ }
+  }, [chaveVisualizacao]);
+  const escolherVisualizacao = (v: VisualizacaoMontagem) => {
+    setVisualizacao(v);
+    try { localStorage.setItem(chaveVisualizacao, v); } catch { /* idem */ }
+  };
   const caixaRef = useRef<HTMLDivElement>(null);
   const pinchRef = useRef<number | null>(null);
 
@@ -170,12 +219,21 @@ export default function MontarAcorde({ acordeInicial = 'C', instrumento = 'viola
   };
 
   const diagrama = modo === 'violao' ? (
-    <DiagramaViolao forma={forma} escala={zoom} />
+    <DiagramaViolao forma={forma} escala={zoom} acorde={acorde} visualizacao={visualizacao} />
   ) : (
     <TecladoPiano
       comZoom={false}
       altura={190 * zoom}
-      notasTocadas={piano.map((n) => ({ midi: n.midi, rotulo: n.nota, dedo: n.dedo, mao: n.mao }))}
+      notasTocadas={piano.map((n) => {
+        const intervalo = intervaloNoAcorde(acorde, n.midi);
+        return {
+          midi: n.midi,
+          rotulo: visualizacao === 'intervalos' ? intervalo.curto : notaSoletradaNoAcorde(acorde, n.midi, n.midi),
+          dedo: visualizacao === 'digitacao' ? n.dedo : undefined,
+          mao: n.mao,
+          destaque: intervalo.ehFundamental,
+        };
+      })}
       onTocarNota={(midi) => void tocarNota(midi, 'piano')}
     />
   );
@@ -224,6 +282,26 @@ export default function MontarAcorde({ acordeInicial = 'C', instrumento = 'viola
             {inst === 'violao' ? 'Violão e guitarra' : 'Piano'}
           </button>
         ))}
+      </div>
+
+      <div>
+        <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Visualização da montagem">
+          {VISUALIZACOES.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="tab"
+              aria-selected={visualizacao === v.id}
+              onClick={() => escolherVisualizacao(v.id)}
+              className={`min-h-[48px] rounded-xl px-2 py-2 font-semibold text-white ${visualizacao === v.id ? 'bg-brand-gradient' : 'bg-white/10'}`}
+            >
+              {v.rotulo}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 text-center text-xs text-white/60">
+          Mostrando {VISUALIZACOES.find((v) => v.id === visualizacao)?.ajuda}. A fundamental fica em rosa nos três modos.
+        </p>
       </div>
 
       <div className="rounded-2xl bg-brand-card p-4">
@@ -292,18 +370,22 @@ export default function MontarAcorde({ acordeInicial = 'C', instrumento = 'viola
 
       {modo === 'violao' ? (
         <ul className="space-y-1 text-sm text-white/80">
-          {forma.cordas.map((corda, idx) => (
-            <li key={corda.corda} className="flex justify-between rounded-lg bg-white/5 px-3 py-1.5">
+          {forma.cordas.map((corda, idx) => {
+            const intervalo = corda.midi !== undefined ? intervaloNoAcorde(acorde, corda.midi) : null;
+            const nota = corda.midi !== undefined ? notaSoletradaNoAcorde(acorde, corda.midi, corda.midi) : corda.nota;
+            return (
+            <li key={corda.corda} className={`flex justify-between gap-2 rounded-lg px-3 py-1.5 ${intervalo?.ehFundamental ? 'bg-brand-pink/15 ring-1 ring-brand-pink/60' : 'bg-white/5'}`}>
               <span>{corda.corda}ª corda, {NOMES_CORDAS[idx]}</span>
-              <span className="font-semibold text-white">
+              <span className="text-right font-semibold text-white">
                 {corda.casa < 0
                   ? 'abafada, não tocar'
                   : corda.casa === 0
-                    ? `solta, nota ${corda.nota}`
-                    : `casa ${corda.casa}, dedo ${corda.dedo} (${NOMES_DEDOS[corda.dedo]}), nota ${corda.nota}`}
+                    ? `solta, nota ${nota}, ${intervalo?.completo} (${intervalo?.curto})`
+                    : `casa ${corda.casa}, dedo ${corda.dedo} (${NOMES_DEDOS[corda.dedo]}), nota ${nota}, ${intervalo?.completo} (${intervalo?.curto})`}
               </span>
             </li>
-          ))}
+            );
+          })}
           {forma.pestana !== undefined && (
             <li className="px-3 text-xs text-white/60">
               Pestana com o dedo 1 na casa {forma.pestana}, cobrindo as cordas marcadas.
@@ -316,12 +398,15 @@ export default function MontarAcorde({ acordeInicial = 'C', instrumento = 'viola
             <div key={mao} className="rounded-2xl bg-white/5 p-3">
               <div className="mb-2 font-semibold capitalize text-white">Mão {mao}</div>
               <ul className="space-y-1 text-sm text-white/80">
-                {piano.filter((n) => n.mao === mao).map((n) => (
-                  <li key={`${mao}-${n.midi}`} className="flex justify-between">
-                    <span>{n.nota}, {n.papel}</span>
+                {piano.filter((n) => n.mao === mao).map((n) => {
+                  const intervalo = intervaloNoAcorde(acorde, n.midi);
+                  return (
+                  <li key={`${mao}-${n.midi}`} className={`flex justify-between gap-2 rounded-lg px-2 py-1 ${intervalo.ehFundamental ? 'bg-brand-pink/15 ring-1 ring-brand-pink/60' : ''}`}>
+                    <span>{notaSoletradaNoAcorde(acorde, n.midi, n.midi)}, {intervalo.completo} ({intervalo.curto})</span>
                     <span className="font-semibold text-white">dedo {n.dedo}, {n.nomeDedo}</span>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </div>
           ))}

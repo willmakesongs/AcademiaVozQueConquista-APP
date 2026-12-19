@@ -1020,3 +1020,67 @@ export function montagemPiano(acorde: AcordeInfo, inversao = 0): NotaPianoMontag
 
   return [...esquerda, ...direita];
 }
+
+export interface IntervaloAcorde {
+  /** Simbolo curto para o desenho, ex.: "F", "3", "♭7", "9". */
+  curto: string;
+  /** Nome completo para a lista, ex.: "fundamental", "terça maior". */
+  completo: string;
+  ehFundamental: boolean;
+}
+
+const INTERVALOS_POR_SEMITONS: Record<number, [string, string]> = {
+  0: ['F', 'fundamental'],
+  1: ['♭9', 'nona menor'],
+  2: ['9', 'nona maior'],
+  3: ['♭3', 'terça menor'],
+  4: ['3', 'terça maior'],
+  5: ['4', 'quarta justa'],
+  6: ['♭5', 'quinta diminuta'],
+  7: ['5', 'quinta justa'],
+  8: ['♯5', 'quinta aumentada'],
+  9: ['6', 'sexta maior'],
+  10: ['♭7', 'sétima menor'],
+  11: ['7M', 'sétima maior'],
+  13: ['♭9', 'nona menor'],
+  14: ['9', 'nona maior'],
+  15: ['♯9', 'nona sustenido'],
+  18: ['♯11', 'décima primeira sustenido'],
+  20: ['♭13', 'décima terceira menor'],
+};
+
+/**
+ * Funcao de uma nota dentro do acorde, a partir da fundamental.
+ * Usa os intervalos reais da qualidade, entao a nona aparece como 9 e
+ * nao como segunda, e a setima do diminuto como setima diminuta.
+ * Nota fora do acorde, como a quinta do baixo numa inversao de piano,
+ * recebe o intervalo generico em relacao a fundamental.
+ */
+export function intervaloNoAcorde(acorde: AcordeInfo, pc: number): IntervaloAcorde {
+  const alvo = mod12(pc);
+  const idx = acorde.notasPc.findIndex((p) => mod12(p) === alvo);
+  if (idx >= 0) {
+    const semitons = acorde.intervalos[idx];
+    if (acorde.sufixo === '°7' && semitons === 9) {
+      return { curto: '♭♭7', completo: 'sétima diminuta', ehFundamental: false };
+    }
+    const [curto, completo] = INTERVALOS_POR_SEMITONS[semitons] ?? [`${semitons}`, 'extensão'];
+    return { curto, completo, ehFundamental: semitons === 0 };
+  }
+  const diff = mod12(alvo - acorde.fundamentalPc);
+  const genericos: Record<number, [string, string]> = {
+    1: ['♭2', 'segunda menor'], 2: ['2', 'segunda maior'], 3: ['♭3', 'terça menor'],
+    4: ['3', 'terça maior'], 5: ['4', 'quarta justa'], 6: ['♭5', 'quinta diminuta'],
+    7: ['5', 'quinta justa'], 8: ['♭6', 'sexta menor'], 9: ['6', 'sexta maior'],
+    10: ['♭7', 'sétima menor'], 11: ['7M', 'sétima maior'],
+  };
+  const [curto, completo] = genericos[diff] ?? ['?', 'nota fora do acorde'];
+  return { curto, completo, ehFundamental: diff === 0 };
+}
+
+/** Nome soletrado da nota como ela entra no acorde, ex.: E♭ num Cm7. */
+export function notaSoletradaNoAcorde(acorde: AcordeInfo, pc: number, midi?: number): string {
+  const idx = acorde.notasPc.findIndex((p) => mod12(p) === mod12(pc));
+  if (idx >= 0) return acorde.notas[idx];
+  return nomeNota(midi ?? pc);
+}
