@@ -36,6 +36,7 @@ export const LibraryScreen: React.FC<Props> = ({
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTopic, setSelectedTopic] = useState<{ id: string; title: string; content?: string } | null>(null);
+  const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [userCourses, setUserCourses] = useState<StudentCourse[]>([]);
 
@@ -610,9 +611,56 @@ export const LibraryScreen: React.FC<Props> = ({
 
   const handleLessonOpen = (topic: { id: string; title: string; content?: string }, moduleId: string) => {
     setSelectedTopic(topic);
+    setSelectedModuleId(moduleId);
+    setCurrentPage(0);
     const lessonData = { moduleId, topicId: topic.id, title: topic.title };
     setLastLesson(lessonData);
     localStorage.setItem('last_accessed_lesson', JSON.stringify(lessonData));
+  };
+
+
+  const isTeoria = activeCourseSlug === 'teoria_musical';
+  const teoriaAulas = isTeoria ? courseModules.flatMap(m => m.topics.filter(t => t.content).map(t => ({ topic: t, module: m }))) : [];
+  const teoriaIndex = selectedTopic ? teoriaAulas.findIndex(a => a.topic.id === selectedTopic.id) : -1;
+  const teoriaModuloAtual = selectedModuleId ? courseModules.find(m => m.id === selectedModuleId) : undefined;
+  const abrirAulaTeoria = (idx: number) => {
+    const alvo = teoriaAulas[idx];
+    if (!alvo) return;
+    handleLessonOpen(alvo.topic, alvo.module.id);
+    onExpandedModuleChange(alvo.module.id);
+    requestAnimationFrame(() => contentRef.current?.scrollTo({ top: 0 }));
+  };
+  const imprimirTeoria = (titulo: string, subtitulo: string, blocos: { titulo: string; html: string }[]) => {
+    const corpo = blocos.map(b => `<section><h2>${b.titulo}</h2>${(b.html || '').split('<!-- slide -->').join('')}</section>`).join('');
+    const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${titulo} - Academia Voz que Conquista</title>
+<style>
+@page { margin: 18mm 16mm; }
+body { font-family: Arial, Helvetica, sans-serif; color: #16161f; font-size: 13pt; line-height: 1.65; }
+header { display: flex; align-items: center; gap: 14px; border-bottom: 4px solid; border-image: linear-gradient(90deg,#0081FF,#6F4CE7,#FF00BC) 1; padding-bottom: 14px; margin-bottom: 22px; }
+header img { width: 52px; height: 52px; object-fit: contain; }
+header .marca { font-size: 11pt; letter-spacing: 2px; text-transform: uppercase; color: #555; }
+h1 { font-size: 26pt; line-height: 1.2; margin: 0 0 6px; }
+.sub { color: #444; margin: 0 0 24px; font-size: 13pt; }
+h2 { font-size: 18pt; margin: 28px 0 10px; page-break-after: avoid; }
+h3 { font-size: 15pt; margin: 20px 0 8px; page-break-after: avoid; }
+p, li { font-size: 13pt; line-height: 1.65; }
+div, section { background: #fff !important; color: #16161f !important; border-color: #ddd !important; box-shadow: none !important; }
+p, span, strong, b, h3, h4, li, td, th { color: #16161f !important; }
+table { width: 100%; border-collapse: collapse; font-size: 12pt; }
+td, th { border: 1px solid #ccc; padding: 8px; }
+.material-symbols-rounded { display: none !important; }
+footer { margin-top: 36px; border-top: 1px solid #ddd; padding-top: 12px; text-align: center; color: #555; font-size: 10.5pt; }
+footer img { width: 34px; height: 34px; object-fit: contain; }
+</style></head><body>
+<header><img src="${window.location.origin}/logo-vqc-simbolo.svg" alt="Academia Voz que Conquista"><div><div class="marca">Academia Voz que Conquista · Teoria Musical</div><div><b>Entenda. Toque. Conquiste.</b></div></div></header>
+<h1>${titulo}</h1><p class="sub">${subtitulo}</p>
+${corpo}
+<footer><img src="${window.location.origin}/logo-vqc-simbolo.svg" alt=""><div>Desenvolvido por Will (Wilson Claudiano)</div><div>Versão 1.8 · Atualizado em 19 de dezembro de 2026</div></footer>
+<script>window.onload = () => setTimeout(() => window.print(), 350);</` + `script></body></html>`;
+    const url = URL.createObjectURL(new Blob([doc], { type: 'text/html' }));
+    const janela = window.open(url, '_blank');
+    if (!janela) { const a = document.createElement('a'); a.href = url; a.download = titulo.replace(/[^\wÀ-ÿ -]/g, '') + '.html'; a.click(); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
 
   const onTouchStart = (e: React.TouchEvent) => {
@@ -709,12 +757,14 @@ export const LibraryScreen: React.FC<Props> = ({
                 <div className="pt-8 px-6 pb-4 bg-[#101622]/95 border-b border-white/5 flex items-center gap-3 sticky top-0">
                   <button
                     onClick={() => setSelectedTopic(null)}
-                    className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-white hover:bg-white/10"
+                    aria-label="Fechar aula"
+                    className={`${isTeoria ? 'w-12 h-12' : 'w-10 h-10'} shrink-0 rounded-full bg-white/5 flex items-center justify-center text-white hover:bg-white/10`}
                   >
                     <span className="material-symbols-rounded">close</span>
                   </button>
                   <div className="flex-1 flex flex-col justify-center min-w-0">
-                    <h2 className="text-lg font-bold text-white truncate">{selectedTopic.title}</h2>
+                    <h2 className={`${isTeoria ? 'text-xl' : 'text-lg'} font-bold text-white leading-snug`}>{selectedTopic.title}</h2>
+                    {isTeoria && teoriaModuloAtual && <p className="text-sm text-gray-400 mt-0.5">Módulo {teoriaModuloAtual.number} · {teoriaModuloAtual.title} · Aula {teoriaIndex + 1} de {teoriaAulas.length}</p>}
                     {(() => {
                       const pianoData = PIANO_CHORDS[selectedTopic.id];
                       const totalSlides = pianoData
@@ -741,6 +791,15 @@ export const LibraryScreen: React.FC<Props> = ({
                       return null;
                     })()}
                   </div>
+                  {isTeoria && (
+                    <button
+                      onClick={() => imprimirTeoria(selectedTopic.title, teoriaModuloAtual ? `Módulo ${teoriaModuloAtual.number} · ${teoriaModuloAtual.title}` : 'Teoria Musical', [{ titulo: selectedTopic.title, html: selectedTopic.content || '' }])}
+                      aria-label="Imprimir ou salvar PDF desta aula"
+                      className="shrink-0 h-12 px-4 rounded-full bg-brand-gradient text-white font-bold text-sm flex items-center gap-2 active:scale-95 transition-all"
+                    >
+                      <span className="material-symbols-rounded">print</span> PDF
+                    </button>
+                  )}
                 </div>
               )}
               <div
@@ -764,7 +823,7 @@ export const LibraryScreen: React.FC<Props> = ({
                 })()}
               >
                 <div
-                  className="prose prose-invert prose-sm max-w-none animate-in fade-in duration-500"
+                  className={`prose prose-invert max-w-none animate-in fade-in duration-500 ${isTeoria ? 'teoria-leitura prose-lg' : 'prose-sm'}`}
                   key={currentPage}
                 >
                   {(() => {
@@ -824,14 +883,40 @@ export const LibraryScreen: React.FC<Props> = ({
                     );
                   })()}
                 </div>
-                <div className="h-44"></div>
+                {isTeoria && teoriaModuloAtual && onOpenHarmonia && (() => { const pr = praticaDoModulo(teoriaModuloAtual.number, teoriaModuloAtual.title); return (
+                  <div className="mt-8 p-5 rounded-2xl bg-[#1A202C] border border-[#6F4CE7]/40">
+                    <p className="text-xs font-black uppercase tracking-widest text-gray-400 mb-1">Agora pratique</p>
+                    <p className="text-base text-gray-200 mb-4">{pr.rotulo}</p>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <button onClick={() => { setSelectedTopic(null); onOpenHarmonia({ tool: pr.ferramenta }); }} className="flex-1 py-4 rounded-xl bg-brand-gradient text-white font-black uppercase tracking-widest text-sm active:scale-95 transition-all">Praticar no assistente</button>
+                      <button onClick={() => { setSelectedTopic(null); onOpenHarmonia({ question: `Sobre a aula "${selectedTopic.title}": ${pr.pergunta}` }); }} className="flex-1 py-4 rounded-xl bg-white/5 border border-white/10 text-white font-black uppercase tracking-widest text-sm active:scale-95 transition-all">Perguntar ao assistente</button>
+                    </div>
+                  </div> ); })()}
+                <div className={isTeoria ? 'h-36' : 'h-44'}></div>
               </div>
+
+              {isTeoria && !isChordFullscreen && (
+                <div className="sticky bottom-0 bg-[#101622]/97 backdrop-blur-md border-t border-white/10 px-4 pt-3" style={{ paddingBottom: 'calc(0.85rem + env(safe-area-inset-bottom))' }}>
+                  <div className="flex items-stretch gap-3">
+                    <button disabled={teoriaIndex <= 0} onClick={() => abrirAulaTeoria(teoriaIndex - 1)} className="flex-1 min-h-[56px] rounded-2xl bg-white/5 border border-white/10 text-white font-bold text-base flex items-center justify-center gap-1 disabled:opacity-30 active:scale-95 transition-all">
+                      <span className="material-symbols-rounded">arrow_back</span> Anterior
+                    </button>
+                    <button onClick={() => setSelectedTopic(null)} aria-label="Fechar aula" className="w-[64px] min-h-[56px] rounded-2xl bg-white/5 border border-white/10 text-white flex items-center justify-center active:scale-95 transition-all">
+                      <span className="material-symbols-rounded text-2xl">close</span>
+                    </button>
+                    <button disabled={teoriaIndex < 0 || teoriaIndex >= teoriaAulas.length - 1} onClick={() => abrirAulaTeoria(teoriaIndex + 1)} className="flex-1 min-h-[56px] rounded-2xl bg-brand-gradient text-white font-bold text-base flex items-center justify-center gap-1 disabled:opacity-30 active:scale-95 transition-all">
+                      Próxima <span className="material-symbols-rounded">arrow_forward</span>
+                    </button>
+                  </div>
+                  <p className="text-center text-sm text-gray-500 mt-2">Aula {teoriaIndex + 1} de {teoriaAulas.length}{teoriaAulas[teoriaIndex + 1] ? ` · A seguir: ${teoriaAulas[teoriaIndex + 1].topic.title}` : ' · Última aula da trilha'}</p>
+                </div>
+              )}
 
               {/* Navigation Controls for Slideshow */}
               {(() => {
                 const pianoData = PIANO_CHORDS[selectedTopic.id];
                 const totalSlides = pianoData ? pianoData.chords.length + 1 : (selectedTopic.content?.split('<!-- slide -->').length || 1);
-                return totalSlides > 1 && !isChordFullscreen;
+                return !isTeoria && totalSlides > 1 && !isChordFullscreen;
               })() && (
                   <div className="absolute bottom-28 left-0 right-0 px-6 flex justify-between items-center pointer-events-none">
                     <button
@@ -1066,7 +1151,7 @@ export const LibraryScreen: React.FC<Props> = ({
                                 <h3 className={`font-bold text-lg leading-tight mb-1 ${isActive ? 'text-white' : (isLocked ? 'text-gray-400' : 'text-gray-300')}`}>
                                   {module.title}
                                 </h3>
-                                <p className="text-xs text-gray-500 line-clamp-2">{module.description}</p>
+                                <p className={`${isTeoria ? 'text-base text-gray-400' : 'text-xs text-gray-500'} line-clamp-2`}>{module.description}</p>
                               </div>
 
                               <div className={`ml-2 mt-1 transition-transform duration-300 ${isActive ? 'rotate-180 text-[#6F4CE7]' : 'text-gray-600'}`}>
@@ -1080,7 +1165,7 @@ export const LibraryScreen: React.FC<Props> = ({
                                   {module.topics.map(topic => (
                                     <div
                                       key={topic.id}
-                                      className={`relative p-2 rounded-lg transition-colors flex items-center justify-between ${topic.content || topic.id.startsWith('10.1') || topic.id === 'tool_vocal_extension' ? 'active:bg-white/5 cursor-pointer' : ''}`}
+                                      className={`relative ${isTeoria ? 'p-4 min-h-[64px]' : 'p-2'} rounded-lg transition-colors flex items-center justify-between ${topic.content || topic.id.startsWith('10.1') || topic.id === 'tool_vocal_extension' ? 'active:bg-white/5 cursor-pointer' : ''}`}
                                       onClick={() => {
                                         if (topic.content || topic.id.startsWith('10.1') || topic.id === 'tool_vocal_extension') {
                                           handleLessonOpen(topic, module.id);
@@ -1088,10 +1173,10 @@ export const LibraryScreen: React.FC<Props> = ({
                                       }}
                                     >
                                       <div className="flex-1">
-                                        <p className={`text-sm font-semibold ${checklistState[topic.id] ? 'text-gray-500 line-through' : (topic.content || topic.id.startsWith('10.1') || topic.id === 'tool_vocal_extension' ? 'text-[#0081FF]' : 'text-white')}`}>
+                                        <p className={`${isTeoria ? 'text-base' : 'text-sm'} font-semibold ${checklistState[topic.id] ? 'text-gray-500 line-through' : (topic.content || topic.id.startsWith('10.1') || topic.id === 'tool_vocal_extension' ? 'text-[#0081FF]' : 'text-white')}`}>
                                           {topic.title}
                                         </p>
-                                        <p className="text-[10px] text-gray-600">{topic.description}</p>
+                                        <p className={`${isTeoria ? 'text-sm text-gray-400' : 'text-[10px] text-gray-600'}`}>{topic.description}</p>
                                       </div>
                                       <div className="flex items-center gap-2">
                                         {checklistState[topic.id] && <span className="material-symbols-rounded text-[#0081FF] text-sm">check_circle</span>}
@@ -1107,11 +1192,14 @@ export const LibraryScreen: React.FC<Props> = ({
                                 {activeCourseSlug === 'teoria_musical' && onOpenHarmonia && (() => { const pr = praticaDoModulo(module.number, module.title); return (
                                   <div className="mt-4 p-4 rounded-xl bg-black/20 border border-white/5">
                                     <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Praticar agora</p>
-                                    <p className="text-sm text-gray-300 mb-3">{pr.rotulo}</p>
+                                    <p className="text-base text-gray-300 mb-3">{pr.rotulo}</p>
                                     <div className="flex gap-2">
-                                      <button onClick={() => onOpenHarmonia({ tool: pr.ferramenta })} className="flex-1 py-2.5 rounded-lg bg-brand-gradient text-white text-[11px] font-black uppercase tracking-widest active:scale-95 transition-all">Praticar</button>
-                                      <button onClick={() => onOpenHarmonia({ question: pr.pergunta })} className="flex-1 py-2.5 rounded-lg bg-white/5 border border-white/10 text-white text-[11px] font-black uppercase tracking-widest active:scale-95 transition-all">Perguntar ao assistente</button>
+                                      <button onClick={() => onOpenHarmonia({ tool: pr.ferramenta })} className="flex-1 py-3.5 rounded-lg bg-brand-gradient text-white text-xs font-black uppercase tracking-widest active:scale-95 transition-all">Praticar</button>
+                                      <button onClick={() => onOpenHarmonia({ question: pr.pergunta })} className="flex-1 py-3.5 rounded-lg bg-white/5 border border-white/10 text-white text-xs font-black uppercase tracking-widest active:scale-95 transition-all">Perguntar ao assistente</button>
                                     </div>
+                                    <button onClick={() => imprimirTeoria(`Módulo ${module.number} · ${module.title}`, module.description, module.topics.filter(t => t.content).map(t => ({ titulo: t.title, html: t.content || '' })))} className="mt-3 w-full py-3.5 rounded-lg bg-white/5 border border-white/10 text-white text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 active:scale-95 transition-all">
+                                      <span className="material-symbols-rounded text-base">print</span> Imprimir / PDF do módulo
+                                    </button>
                                   </div> ); })()}
                               </div>
                             </div>
@@ -1127,7 +1215,7 @@ export const LibraryScreen: React.FC<Props> = ({
               <div className="pt-6 pb-2 text-center">
                 <img src="/logo-vqc-simbolo.svg" alt="Academia Voz que Conquista" className="w-8 h-8 object-contain mx-auto mb-2" />
                 <p className="text-[11px] text-gray-500">Desenvolvido por Will (Wilson Claudiano)</p>
-                <p className="text-[11px] text-gray-600">Versão 1.7 · Atualizado em 19 de dezembro de 2026</p>
+                <p className="text-[11px] text-gray-600">Versão 1.8 · Atualizado em 19 de dezembro de 2026</p>
               </div>
             )}
           </>

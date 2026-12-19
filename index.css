@@ -24,3 +24,12 @@
   -webkit-user-select: none;
   user-select: none;
 }
+
+/* Teoria Musical: leitura confortável no celular */
+.teoria-leitura { font-size: 17px; line-height: 1.75; }
+.teoria-leitura p, .teoria-leitura li { font-size: 17px !important; line-height: 1.75 !important; }
+.teoria-leitura h3 { font-size: 23px !important; line-height: 1.3 !important; }
+.teoria-leitura h4 { font-size: 19px !important; line-height: 1.35 !important; }
+.teoria-leitura strong, .teoria-leitura b { font-size: inherit; }
+.teoria-leitura table { display: block; overflow-x: auto; font-size: 16px; }
+.teoria-leitura img { max-width: 100%; height: auto; }
