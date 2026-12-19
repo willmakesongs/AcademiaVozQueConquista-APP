@@ -339,6 +339,41 @@ export async function tocarFrase(
   await aguardar(acumulado + 0.3, sessao);
 }
 
+/**
+ * Acorde de acompanhamento sem reiniciar a sessao, para o Tocar junto
+ * encadear compassos. pararTudo continua interrompendo tudo.
+ */
+export async function tocarAcordeContinuo(
+  midis: number[],
+  instrumento: InstrumentoOuvir,
+  duracaoSeg = 2.6,
+): Promise<void> {
+  await tocarAcordeInterno(midis, instrumento, 0, duracaoSeg, sessaoAtual);
+}
+
+/** Clique curto de metronomo, acento no tempo 1. Nao reinicia a sessao. */
+export function tocarClique(acento = false): void {
+  const ctx = obterContexto();
+  if (!ctx || !master) return;
+  try {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = acento ? 1560 : 1040;
+    const g = ctx.createGain();
+    const agora = ctx.currentTime;
+    g.gain.setValueAtTime(acento ? 0.32 : 0.2, agora);
+    g.gain.exponentialRampToValueAtTime(0.0001, agora + 0.07);
+    osc.connect(g);
+    g.connect(master);
+    fontesAtivas.add(osc);
+    osc.onended = () => fontesAtivas.delete(osc);
+    osc.start(agora);
+    osc.stop(agora + 0.09);
+  } catch {
+    // Metronomo e apoio, falha silenciosa.
+  }
+}
+
 /** Creditos das amostras, para o rodape das Ferramentas. */
 export const CREDITOS_AUDIO =
   'Piano Salamander Grand Piano (Yamaha C5), licença CC BY 3.0. Violão de nylon tonejs-instruments, licença CC BY 3.0.';

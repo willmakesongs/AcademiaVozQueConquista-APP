@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { HarmoniaChat } from '../components/harmonia/HarmoniaChat';
 import { Ferramentas } from '../components/harmonia/Ferramentas';
+import TocarJunto from '../components/harmonia/TocarJunto';
 
 export interface HarmoniaScreenProps {
   onBack?: () => void;
@@ -12,7 +13,7 @@ export interface HarmoniaScreenProps {
   initialTool?: string;
 }
 
-type HarmoniaTab = 'perguntar' | 'ferramentas';
+type HarmoniaTab = 'perguntar' | 'tocar' | 'ferramentas';
 
 export const HarmoniaScreen: React.FC<HarmoniaScreenProps> = ({
   onBack,
@@ -87,6 +88,18 @@ export const HarmoniaScreen: React.FC<HarmoniaScreenProps> = ({
             Perguntar
           </button>
           <button
+            onClick={() => setTab('tocar')}
+            aria-pressed={tab === 'tocar'}
+            className={`flex-1 rounded-xl py-2.5 font-semibold text-sm flex items-center justify-center gap-2 transition ${
+              tab === 'tocar'
+                ? 'bg-brand-gradient text-white shadow-lg'
+                : 'text-gray-400'
+            }`}
+          >
+            <span className="material-symbols-rounded text-[20px]">play_circle</span>
+            Tocar junto
+          </button>
+          <button
             onClick={() => setTab('ferramentas')}
             aria-pressed={tab === 'ferramentas'}
             className={`flex-1 rounded-xl py-2.5 font-semibold text-sm flex items-center justify-center gap-2 transition ${
@@ -110,6 +123,7 @@ export const HarmoniaScreen: React.FC<HarmoniaScreenProps> = ({
             initialQuestionNonce={questionNonce}
           />
         </div>
+        {tab === 'tocar' && <TocarJunto />}
         {tab === 'ferramentas' && (
           <Ferramentas onPerguntar={handlePerguntar} initialTool={initialTool} />
         )}
@@ -125,7 +139,7 @@ export const HarmoniaScreen: React.FC<HarmoniaScreenProps> = ({
           Desenvolvido por Will (Wilson Claudiano)
         </p>
         <p className="text-[12px] text-gray-400">
-          Versão 1.11 · Atualizado em 19 de dezembro de 2026
+          Versão 1.12 · Atualizado em 19 de dezembro de 2026
         </p>
         <p className="text-[11px] leading-relaxed text-gray-500 max-w-md">
           Amostras de piano: Salamander Grand Piano (Yamaha C5), licença
