@@ -23,7 +23,12 @@ interface Parte {
   id: string;
   nome: string;
   compassos: Compasso[];
+  repeticoes?: number;
 }
+// ciclo: a progressao repete ate o fim, para musicas ciclicas.
+// completa: a grade tem todos os compassos do comeco ao fim, com o
+// acorde real de cada momento, e para no ultimo compasso.
+type ModoRepeticao = 'ciclo' | 'completa';
 interface Musica {
   id: string;
   titulo: string;
@@ -38,6 +43,7 @@ interface Musica {
   transposicao: number;
   offsetSeg: number;
   batida: Batida[];
+  modoRepeticao?: ModoRepeticao;
 }
 
 const novoId = () => Math.random().toString(36).slice(2, 9);
@@ -64,6 +70,7 @@ const MUSICA_EXEMPLO: Musica = {
   transposicao: 0,
   offsetSeg: 0,
   batida: batidaPadrao(4),
+  modoRepeticao: 'ciclo',
 };
 
 const CHAVE_SALVAS = 'harmonia-tocar-junto-musicas';
@@ -177,21 +184,33 @@ export default function TocarJunto() {
   const [edicaoTexto, setEdicaoTexto] = useState('');
 
   const segPorTempo = 60 / Math.max(30, musica.bpm);
+  const modoRepeticao: ModoRepeticao = musica.modoRepeticao ?? 'ciclo';
   const itens = useMemo(() => {
     let acumulado = 0;
-    return musica.partes.flatMap((parte, parteIdx) =>
-      parte.compassos.map((c, compIdx) => {
-        const item = { parte, parteIdx, compIdx, compasso: c, inicioTempos: acumulado };
-        acumulado += c.tempos;
-        return item;
-      }));
+    return musica.partes.flatMap((parte, parteIdx) => {
+      const repeticoes = Math.min(16, Math.max(1, parte.repeticoes ?? 1));
+      return Array.from({ length: repeticoes }, (_, repeticao) =>
+        parte.compassos.map((c, compIdx) => {
+          const item = { parte, parteIdx, compIdx, repeticao, compasso: c, inicioTempos: acumulado };
+          acumulado += c.tempos;
+          return item;
+        })).flat();
+    });
   }, [musica.partes]);
   const totalTempos = itens.length ? itens[itens.length - 1].inicioTempos + itens[itens.length - 1].compasso.tempos : 0;
-  const inicioSegItem = useCallback((idx: number) => {
+  // A progressao repete em ciclo ate o fim da musica: a posicao absoluta
+  // em tempos pode passar do fim da grade, e o compasso atual e calculado
+  // dentro do ciclo correspondente. Sem isso, o marcador parava no ultimo
+  // compasso quando a gravacao passava do fim da grade cadastrada.
+  const cicloDe = useCallback((pos: number) => (
+    modoRepeticao === 'ciclo' && totalTempos > 0 && pos > 0 ? Math.floor(pos / totalTempos) : 0
+  ), [totalTempos, modoRepeticao]);
+  const posNoCicloDe = useCallback((pos: number) => pos - cicloDe(pos) * totalTempos, [cicloDe, totalTempos]);
+  const inicioSegItem = useCallback((idx: number, ciclo = 0) => {
     const item = itens[idx];
     if (!item) return musica.offsetSeg;
-    return musica.offsetSeg + item.inicioTempos * segPorTempo + (item.compasso.ajusteSeg ?? 0);
-  }, [itens, musica.offsetSeg, segPorTempo]);
+    return musica.offsetSeg + (ciclo * totalTempos + item.inicioTempos) * segPorTempo + (item.compasso.ajusteSeg ?? 0);
+  }, [itens, musica.offsetSeg, segPorTempo, totalTempos]);
 
   // ---- Acompanhamento do app ----
   const [tocandoApp, setTocandoApp] = useState(false);
@@ -224,20 +243,23 @@ export default function TocarJunto() {
           }
         }
       }
-      if (pos >= totalTempos) {
+      if (modoRepeticao === 'completa' && pos >= totalTempos) {
         setTocandoApp(false);
-        setPosTempos(0);
+        setPosTempos(totalTempos);
         pararTudo();
         return;
       }
+      // No modo ciclo, a progressao repete sem parar.
       setPosTempos(pos);
       raf = requestAnimationFrame(passo);
     };
     raf = requestAnimationFrame(passo);
     return () => cancelAnimationFrame(raf);
-  }, [tocandoApp, segPorTempo, totalTempos, loopParteId, itens]);
+  }, [tocandoApp, segPorTempo, loopParteId, itens, modoRepeticao, totalTempos]);
 
-  const idxApp = tocandoApp || posTempos > 0 ? indicePorTempos(posTempos) : -1;
+  const posAppNoCiclo = posNoCicloDe(posTempos);
+  const idxApp = tocandoApp || posTempos > 0 ? indicePorTempos(posAppNoCiclo) : -1;
+  const absIdxApp = idxApp >= 0 ? cicloDe(posTempos) * itens.length + idxApp : -1;
 
   useEffect(() => {
     if (!tocandoApp) return;
@@ -249,15 +271,15 @@ export default function TocarJunto() {
         tocarClique(dentro === 0);
       }
     }
-    if (idxApp >= 0 && idxApp !== ultimoCompassoRef.current) {
-      ultimoCompassoRef.current = idxApp;
+    if (idxApp >= 0 && absIdxApp !== ultimoCompassoRef.current) {
+      ultimoCompassoRef.current = absIdxApp;
       if (acompanhamento) {
         const cifra = transporCifra(itens[idxApp].compasso.acorde, musica.transposicao);
         const info = parseAcorde(cifra);
         if (info) void tocarAcordeContinuo(midisDoAcorde(info), instrumento, itens[idxApp].compasso.tempos * segPorTempo + 0.6);
       }
     }
-  }, [posTempos, tocandoApp, idxApp, itens, acompanhamento, metronomo, instrumento, musica.formula, musica.transposicao, segPorTempo]);
+  }, [posTempos, tocandoApp, idxApp, absIdxApp, itens, acompanhamento, metronomo, instrumento, musica.formula, musica.transposicao, segPorTempo]);
 
   const tocarApp = () => {
     if (tocandoApp) {
@@ -268,7 +290,7 @@ export default function TocarJunto() {
     pararTudo();
     ultimoCompassoRef.current = -1;
     ultimoTempoRef.current = -999;
-    const inicio = posTempos >= totalTempos ? 0 : posTempos;
+    const inicio = posTempos > 0 ? posTempos : 0;
     const comContagem = contagem && inicio === 0;
     inicioAppRef.current = { real: performance.now(), pos: comContagem ? -musica.formula : inicio };
     setPosTempos(comContagem ? -musica.formula : inicio);
@@ -360,10 +382,15 @@ export default function TocarJunto() {
   }, [agora, tocandoVideo, velocidade]);
 
   const posTemposVideo = (posVideo - musica.offsetSeg) / segPorTempo;
-  const idxVideo = indicePorTempos(posTemposVideo);
+  const idxVideo = indicePorTempos(posNoCicloDe(posTemposVideo));
+  const absIdxVideo = idxVideo >= 0 ? cicloDe(posTemposVideo) * itens.length + idxVideo : -1;
   const idxAtual = modo === 'video' ? idxVideo : idxApp;
+  const absIdxAtual = modo === 'video' ? absIdxVideo : absIdxApp;
+  const cicloAtual = modo === 'video' ? cicloDe(posTemposVideo) : cicloDe(posTempos);
   const itemAtual = idxAtual >= 0 ? itens[idxAtual] : undefined;
-  const itemProximo = idxAtual + 1 < itens.length ? itens[idxAtual + 1] : itens[0];
+  const itemProximo = !itens.length || (modoRepeticao === 'completa' && idxAtual >= itens.length - 1)
+    ? undefined
+    : itens[(idxAtual + 1) % itens.length];
 
   const liberarSom = useCallback(() => {
     comando('unMute');
@@ -431,7 +458,7 @@ export default function TocarJunto() {
   };
   const novaMusica = () => {
     const parte: Parte = { id: novoId(), nome: 'Parte 1', compassos: [comp('C'), comp('G'), comp('Am'), comp('F')] };
-    setMusica({ id: novoId(), titulo: 'Nova música', bpm: 90, formula: 4, partes: [parte], capo: 0, transposicao: 0, offsetSeg: 0, batida: batidaPadrao(4) });
+    setMusica({ id: novoId(), titulo: 'Nova música', bpm: 90, formula: 4, partes: [parte], capo: 0, transposicao: 0, offsetSeg: 0, batida: batidaPadrao(4), modoRepeticao: 'completa' });
     setParteAlvoId(parte.id);
     setModo('app');
   };
@@ -467,9 +494,11 @@ export default function TocarJunto() {
           tituloVideo ? `Título do vídeo: ${tituloVideo}. Canal: ${canal}.` : '',
           'Você não ouve o áudio. Use seu conhecimento da música e songbooks consagrados, como os do Almir Chediak e o Real Book, citando a fonte quando conhecida, sem inventar página nem edição.',
           'Se não conhecer a música com segurança, responda conhecida false e não invente acordes.',
+          'Proponha a estrutura completa da música, do começo ao fim, com as partes na ordem e o número de repetições de cada parte, por exemplo introdução 1 vez, verso 2 vezes, refrão 2 vezes, ponte 1 vez, refrão final 2 vezes. Se a música for cíclica, com os mesmos poucos acordes repetindo a música inteira, use modoRepeticao ciclo com um ciclo só.',
+          'Se conhecer a música mas não a estrutura completa com segurança, responda estruturaConhecida false e modoRepeticao ciclo com o ciclo principal, sem inventar compassos.',
           'Responda somente com JSON válido, sem texto fora dele, neste formato:',
-          '{"conhecida":true,"titulo":"nome da música","tom":"tom estimado","bpm":100,"formula":4,"capo":0,"fonte":"songbook ou referência, quando houver","partes":[{"nome":"Verso","compassos":[{"acorde":"Am","tempos":4}]}]}',
-          'Use cifras brasileiras, 7M para sétima maior. Cada compasso com acorde e duração em tempos. Partes como Intro, Verso e Refrão quando fizer sentido.',
+          '{"conhecida":true,"estruturaConhecida":true,"modoRepeticao":"completa","titulo":"nome da música","tom":"tom estimado","bpm":100,"formula":4,"capo":0,"fonte":"songbook ou referência, quando houver","partes":[{"nome":"Verso","repeticoes":2,"compassos":[{"acorde":"Am","tempos":4}]}]}',
+          'Use cifras brasileiras, 7M para sétima maior. Cada compasso com acorde e duração em tempos.',
         ].filter(Boolean).join('\n'),
         history: [],
         nivel: 'iniciante',
@@ -486,9 +515,10 @@ export default function TocarJunto() {
         return;
       }
       const formula = [2, 3, 4, 6].includes(dados.formula) ? dados.formula : 4;
-      const partes: Parte[] = dados.partes.slice(0, 8).map((p: any) => ({
+      const partes: Parte[] = dados.partes.slice(0, 12).map((p: any) => ({
         id: novoId(),
         nome: String(p.nome ?? 'Parte'),
+        repeticoes: Math.min(16, Math.max(1, Number(p.repeticoes) || 1)),
         compassos: (Array.isArray(p.compassos) ? p.compassos : [])
           .filter((c: any) => parseAcorde(String(c.acorde ?? '')))
           .slice(0, 64)
@@ -509,10 +539,13 @@ export default function TocarJunto() {
         transposicao: 0,
         offsetSeg: 0,
         batida: batidaPadrao(formula),
+        modoRepeticao: dados.modoRepeticao === 'ciclo' || dados.estruturaConhecida === false ? 'ciclo' : 'completa',
       });
       setParteAlvoId(partes[0].id);
       setModo('video');
-      setAviso('Rascunho gerado. Confira os acordes ouvindo a gravação, corrija o que estiver errado e calibre o tempo 1 uma vez. Depois salve a música.');
+      setAviso(dados.estruturaConhecida === false
+        ? 'Rascunho gerado só com o ciclo principal, porque a estrutura completa dessa música eu não conheço com segurança e não vou inventar compassos. Confira os acordes, complete as partes e repetições no editor se quiser a música inteira, e calibre o tempo 1 uma vez. Depois salve a música.'
+        : 'Rascunho gerado com a estrutura completa proposta. Confira os acordes e as repetições ouvindo a gravação, corrija o que estiver errado e calibre o tempo 1 uma vez. Depois salve a música.');
     } catch {
       setAviso('Não consegui gerar o rascunho agora. Confira se está logado como aluno ativo e tente de novo, ou monte a progressão no editor.');
       setMusica((m) => ({ ...m, videoId, videoUrl: linkYoutube.trim() }));
@@ -529,8 +562,10 @@ export default function TocarJunto() {
   const formaAtual = cifraAtual ? transporCifra(cifraAtual, -musica.capo) : '';
   const formaProxima = cifraProxima ? transporCifra(cifraProxima, -musica.capo) : '';
   const posAtualTempos = modo === 'video' ? posTemposVideo : posTempos;
+  const posAtualNoCiclo = posAtualTempos - cicloAtual * totalTempos;
   const subdivisaoAtual = ((Math.floor(posAtualTempos * 2) % musica.batida.length) + musica.batida.length) % musica.batida.length;
   const tocando = modo === 'video' ? tocandoVideo : tocandoApp;
+  const encerrada = modoRepeticao === 'completa' && totalTempos > 0 && posAtualTempos >= totalTempos;
 
   // ---- Faixa de compassos que caminha junto ----
   // A faixa rola sozinha mantendo o marcador de posicao perto do centro.
@@ -542,31 +577,31 @@ export default function TocarJunto() {
   const [seguindo, setSeguindo] = useState(true);
 
   const fracaoNoCompasso = itemAtual
-    ? Math.min(1, Math.max(0, (posAtualTempos - itemAtual.inicioTempos) / Math.max(1, itemAtual.compasso.tempos)))
+    ? Math.min(1, Math.max(0, (posAtualNoCiclo - itemAtual.inicioTempos) / Math.max(1, itemAtual.compasso.tempos)))
     : 0;
 
   const centrarMarcador = useCallback((suave: boolean) => {
     const faixa = faixaRef.current;
-    const el = compassoRefs.current[idxAtual];
-    if (!faixa || !el || idxAtual < 0) return;
+    const el = compassoRefs.current[absIdxAtual];
+    if (!faixa || !el || absIdxAtual < 0) return;
     const alvo = el.offsetLeft + el.offsetWidth * fracaoNoCompasso - faixa.clientWidth / 2;
     const maximo = faixa.scrollWidth - faixa.clientWidth;
     faixa.scrollTo({ left: Math.min(Math.max(0, alvo), Math.max(0, maximo)), behavior: suave ? 'smooth' : 'auto' });
-  }, [idxAtual, fracaoNoCompasso]);
+  }, [absIdxAtual, fracaoNoCompasso]);
 
   // Caminhada continua: a cada avanco da posicao, a faixa acompanha.
   useEffect(() => {
-    if (!tocando || idxAtual < 0) return;
+    if (!tocando || absIdxAtual < 0) return;
     if (Date.now() < pausaManualAteRef.current) return;
     centrarMarcador(false);
-  }, [posAtualTempos, tocando, idxAtual, centrarMarcador]);
+  }, [posAtualTempos, tocando, absIdxAtual, centrarMarcador]);
 
   // Ao buscar clicando num compasso, pausar ou retomar, recentra suave.
   useEffect(() => {
-    if (idxAtual < 0 || Date.now() < pausaManualAteRef.current) return;
+    if (absIdxAtual < 0 || Date.now() < pausaManualAteRef.current) return;
     centrarMarcador(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idxAtual, modo]);
+  }, [absIdxAtual, modo]);
 
   // Retoma o acompanhamento depois da pausa manual.
   useEffect(() => {
@@ -579,6 +614,18 @@ export default function TocarJunto() {
     }, 500);
     return () => clearInterval(id);
   }, [seguindo, centrarMarcador]);
+
+  // A faixa mostra os ciclos repetidos de forma continua. Novos ciclos
+  // sao acrescentados no fim conforme a musica avanca, sem salto visual
+  // ao virar o ciclo, e o marcador continua perto do centro.
+  const ciclosNaFaixa = modoRepeticao === 'ciclo' ? Math.max(4, cicloAtual + 3) : 1;
+  const celulas = useMemo(() => {
+    const lista: Array<{ absIdx: number; idx: number; ciclo: number; item: typeof itens[number] }> = [];
+    for (let ciclo = 0; ciclo < ciclosNaFaixa; ciclo += 1) {
+      itens.forEach((item, idx) => lista.push({ absIdx: ciclo * itens.length + idx, idx, ciclo, item }));
+    }
+    return lista;
+  }, [itens, ciclosNaFaixa]);
 
   const pausarAcompanhamento = () => {
     pausaManualAteRef.current = Date.now() + 4000;
@@ -620,6 +667,30 @@ export default function TocarJunto() {
           className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modo === 'video' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
           Vídeo original do YouTube
         </button>
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
+        <p className="text-sm font-semibold text-white">Como a grade acompanha a música</p>
+        <div className="flex w-full gap-1 rounded-2xl border border-white/10 bg-[#1A202C] p-1" role="tablist" aria-label="Modo de repetição da grade">
+          <button onClick={() => setMusica((m) => ({ ...m, modoRepeticao: 'ciclo' }))} aria-pressed={modoRepeticao === 'ciclo'}
+            className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modoRepeticao === 'ciclo' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
+            Repetir o ciclo até o fim
+          </button>
+          <button onClick={() => setMusica((m) => ({ ...m, modoRepeticao: 'completa' }))} aria-pressed={modoRepeticao === 'completa'}
+            className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modoRepeticao === 'completa' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
+            Música completa
+          </button>
+        </div>
+        <p className="text-xs text-gray-400">
+          {modoRepeticao === 'ciclo'
+            ? 'Para músicas cíclicas, com os mesmos poucos acordes repetindo: a grade repete o ciclo até o fim da gravação.'
+            : 'Para músicas com começo, meio e fim: monte todas as partes com repetições no editor e a grade mostra o acorde real de cada momento até o último compasso.'}
+        </p>
+        <p className="text-xs font-semibold text-gray-200">
+          Grade com {itens.length} {itens.length === 1 ? 'compasso' : 'compassos'}
+          {modoRepeticao === 'ciclo' ? ' por ciclo' : ' no total'}, duração estimada de {formatarTempo(totalTempos * segPorTempo)} a {musica.bpm} BPM
+          {modoRepeticao === 'ciclo' ? ' por volta do ciclo' : ''}.
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -757,34 +828,34 @@ export default function TocarJunto() {
             onWheel={pausarAcompanhamento}
             onPointerDown={(e) => { if (e.pointerType === 'mouse') pausarAcompanhamento(); }}
           >
-            {itens.map((item, idx) => {
-              const ativo = idx === idxAtual && tocando;
-              const proximo = idx === idxAtual + 1 && tocando;
+            {celulas.map(({ absIdx, idx, ciclo, item }) => {
+              const ativo = absIdx === absIdxAtual && tocando;
+              const proximo = absIdx === absIdxAtual + 1 && tocando;
               const cifra = transporCifra(item.compasso.acorde, musica.transposicao);
-              const fracao = idx === idxAtual ? fracaoNoCompasso : 0;
+              const fracao = absIdx === absIdxAtual ? fracaoNoCompasso : 0;
               return (
                 <button
-                  key={item.compasso.id}
-                  ref={(el) => { compassoRefs.current[idx] = el; }}
+                  key={`${ciclo}-${item.compasso.id}`}
+                  ref={(el) => { compassoRefs.current[absIdx] = el; }}
                   onClick={() => {
                     voltarAoCompassoAtual();
-                    if (modo === 'video') buscarVideo(inicioSegItem(idx));
-                    else { setPosTempos(item.inicioTempos); inicioAppRef.current = { real: performance.now(), pos: item.inicioTempos }; ultimoCompassoRef.current = -1; }
+                    if (modo === 'video') buscarVideo(inicioSegItem(idx, ciclo));
+                    else { const destino = ciclo * totalTempos + item.inicioTempos; setPosTempos(destino); inicioAppRef.current = { real: performance.now(), pos: destino }; ultimoCompassoRef.current = -1; }
                   }}
                   className={`relative min-w-[76px] shrink-0 overflow-hidden rounded-xl border px-2 py-2 text-left transition ${ativo ? 'border-white bg-brand-gradient text-white shadow-lg scale-[1.03]' : proximo ? 'border-brand-vibe/70 bg-white/10 text-gray-100' : 'border-white/10 bg-white/5 text-gray-200'}`}
                   title={modo === 'video' ? 'Toque para pular o vídeo para este compasso' : 'Toque para ir a este compasso'}
                 >
-                  {idx === idxAtual && (tocando || posAtualTempos > 0) && (
+                  {absIdx === absIdxAtual && (tocando || posAtualTempos > 0) && (
                     <>
                       <span className="pointer-events-none absolute inset-y-0 left-0 bg-white/25" style={{ width: `${fracao * 100}%` }} aria-hidden="true" />
                       <span className="pointer-events-none absolute inset-y-0 w-[3px] -translate-x-1/2 bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]" style={{ left: `${fracao * 100}%` }} aria-hidden="true" />
                     </>
                   )}
-                  <span className="relative block text-[10px] uppercase tracking-wide opacity-70">{item.parte.nome} · {item.compIdx + 1}</span>
+                  <span className="relative block text-[10px] uppercase tracking-wide opacity-70">{item.parte.nome}{item.repeticao > 0 ? ` ${item.repeticao + 1}ª vez` : ''} · {item.compIdx + 1}{ciclo > 0 ? ` · ${ciclo + 1}ª volta` : ''}</span>
                   <span className="relative block text-xl font-black leading-tight">{cifra}</span>
                   <span className="relative mt-1 flex gap-1">
                     {Array.from({ length: item.compasso.tempos }, (_, t) => (
-                      <span key={t} className={`h-2.5 w-1 -skew-x-12 rounded-sm ${ativo && Math.floor(posAtualTempos - item.inicioTempos) === t ? 'bg-white' : 'bg-white/30'}`} />
+                      <span key={t} className={`h-2.5 w-1 -skew-x-12 rounded-sm ${ativo && Math.floor(posAtualNoCiclo - item.inicioTempos) === t ? 'bg-white' : 'bg-white/30'}`} />
                     ))}
                   </span>
                 </button>
@@ -800,7 +871,14 @@ export default function TocarJunto() {
             </button>
           )}
         </div>
-        <p className="text-xs text-gray-400">A faixa caminha sozinha com a música e a linha branca mostra o momento exato dentro do compasso. Se rolar com o dedo, ela espera alguns segundos e volta a acompanhar.</p>
+        {encerrada && (
+          <p className="rounded-xl border border-brand-vibe/40 bg-brand-vibe/10 px-3 py-2 text-sm font-semibold text-gray-100">
+            Música encerrada: a grade chegou ao último compasso e parou aqui, sem repetir sozinha. Toque num compasso para voltar ou troque para Repetir o ciclo se a música for cíclica.
+          </p>
+        )}
+        <p className="text-xs text-gray-400">{modoRepeticao === 'ciclo'
+          ? 'A faixa caminha sozinha com a música, a linha branca mostra o momento exato dentro do compasso e a progressão repete em ciclo até o fim da música. Se rolar com o dedo, ela espera alguns segundos e volta a acompanhar.'
+          : 'A faixa caminha sozinha com a música e a linha branca mostra o momento exato dentro do compasso, com o acorde real de cada momento até o último compasso. Se rolar com o dedo, ela espera alguns segundos e volta a acompanhar.'}</p>
 
         {/* Padrao de batida */}
         <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
@@ -857,9 +935,9 @@ export default function TocarJunto() {
             {posTempos < 0 && tocandoApp && (
               <p className="text-center text-3xl font-black text-white">{Math.ceil(-posTempos)}</p>
             )}
-            <input type="range" min={0} max={Math.max(1, totalTempos)} step={0.1} value={Math.max(0, posTempos)}
+            <input type="range" min={0} max={Math.max(1, totalTempos)} step={0.1} value={Math.max(0, posAppNoCiclo)}
               className="w-full accent-[#FF00BC]" aria-label="Posição na música"
-              onChange={(e) => { const v = Number(e.target.value); setPosTempos(v); inicioAppRef.current = { real: performance.now(), pos: v }; ultimoCompassoRef.current = -1; }} />
+              onChange={(e) => { const v = cicloDe(posTempos) * totalTempos + Number(e.target.value); setPosTempos(v); inicioAppRef.current = { real: performance.now(), pos: v }; ultimoCompassoRef.current = -1; }} />
             <div className="flex flex-wrap gap-4 text-sm text-gray-200">
               <label className="flex items-center gap-2"><input type="checkbox" checked={acompanhamento} onChange={(e) => setAcompanhamento(e.target.checked)} className="accent-[#FF00BC]" /> Acompanhamento</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={metronomo} onChange={(e) => setMetronomo(e.target.checked)} className="accent-[#FF00BC]" /> Metrônomo</label>
@@ -922,7 +1000,7 @@ export default function TocarJunto() {
           <div className="flex flex-wrap items-center gap-2">
             <button className={`${botao} bg-brand-gradient text-white`}
               onClick={() => {
-                const base = itemAtual ? itemAtual.inicioTempos * segPorTempo : 0;
+                const base = itemAtual ? (cicloAtual * totalTempos + itemAtual.inicioTempos) * segPorTempo : 0;
                 setMusica((m) => ({ ...m, offsetSeg: Math.round((posVideo - base) * 100) / 100 }));
                 setAviso('Tempo 1 marcado neste ponto do vídeo. Salve a música para guardar a calibração.');
               }}>
@@ -981,6 +1059,14 @@ export default function TocarJunto() {
                 onClick={() => atualizar((m) => ({ ...m, partes: [...m.partes.slice(0, parteIdx + 1), { id: novoId(), nome: `${parte.nome} (cópia)`, compassos: parte.compassos.map((c) => ({ ...c, id: novoId() })) }, ...m.partes.slice(parteIdx + 1)] }))}>Duplicar parte</button>
               <button className={`${botao} bg-white/10 text-brand-pink`} disabled={musica.partes.length === 1}
                 onClick={() => atualizar((m) => ({ ...m, partes: m.partes.filter((p) => p.id !== parte.id) }))}>Excluir parte</button>
+              <span className="flex items-center gap-1.5 text-sm text-gray-200">
+                Repetições
+                <button aria-label={`Diminuir repetições de ${parte.nome}`} className={`${botao} bg-white/10 px-2 text-white`}
+                  onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id === parte.id ? { ...p, repeticoes: Math.max(1, (p.repeticoes ?? 1) - 1) } : p) }))}>−</button>
+                <strong className="min-w-6 text-center text-white">{parte.repeticoes ?? 1}x</strong>
+                <button aria-label={`Aumentar repetições de ${parte.nome}`} className={`${botao} bg-white/10 px-2 text-white`}
+                  onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id === parte.id ? { ...p, repeticoes: Math.min(16, (p.repeticoes ?? 1) + 1) } : p) }))}>+</button>
+              </span>
             </div>
             <div className="flex flex-wrap gap-2">
               {parte.compassos.map((c, compIdx) => (
