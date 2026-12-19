@@ -885,7 +885,7 @@ export const LibraryScreen: React.FC<Props> = ({
       <header className="pb-4 px-6 sticky top-0 bg-[#101622]/95 backdrop-blur-md z-20 border-b border-white/5 shadow-lg" style={{ paddingTop: 'calc(2rem + env(safe-area-inset-top))' }}>
         <div className="flex justify-between items-center mb-4">
           <div className="flex items-center gap-2">
-            {activeCourseSlug === 'teoria_musical' ? <img src="/logo-vqc-simbolo.png" alt="Academia Voz que Conquista" className="w-9 h-9 object-contain" /> : <span className="text-xl">🎓</span>}
+            {activeCourseSlug === 'teoria_musical' ? <img src="/logo-vqc-simbolo.svg" alt="Academia Voz que Conquista" className="w-9 h-9 object-contain" /> : <span className="text-xl">🎓</span>}
             <div>
               <h2 className="text-lg font-black text-white uppercase tracking-tighter">
                 {activeCourse?.nome || 'Academia'}
@@ -976,7 +976,7 @@ export const LibraryScreen: React.FC<Props> = ({
             {activeCourseSlug === 'teoria_musical' && onOpenHarmonia && (
               <div className="bg-[#1A202C] border border-[#6F4CE7]/40 p-5 rounded-2xl mb-4">
                 <div className="flex items-center gap-3 mb-2">
-                  <img src="/logo-vqc-simbolo.png" alt="Academia Voz que Conquista" className="w-10 h-10 object-contain" />
+                  <img src="/logo-vqc-simbolo.svg" alt="Academia Voz que Conquista" className="w-10 h-10 object-contain" />
                   <div>
                     <h4 className="text-white font-black leading-tight">Assistente de Harmonia</h4>
                     <p className="text-xs"><span className="text-[#0081FF] font-bold">Entenda.</span> <span className="text-[#6F4CE7] font-bold">Toque.</span> <span className="text-[#FF00BC] font-bold">Conquiste.</span></p>
@@ -1125,7 +1125,7 @@ export const LibraryScreen: React.FC<Props> = ({
             </div>
             {activeCourseSlug === 'teoria_musical' && (
               <div className="pt-6 pb-2 text-center">
-                <img src="/logo-vqc-simbolo.png" alt="Academia Voz que Conquista" className="w-8 h-8 object-contain mx-auto mb-2" />
+                <img src="/logo-vqc-simbolo.svg" alt="Academia Voz que Conquista" className="w-8 h-8 object-contain mx-auto mb-2" />
                 <p className="text-[11px] text-gray-500">Desenvolvido por Will (Wilson Claudiano)</p>
                 <p className="text-[11px] text-gray-600">Versão 1.7 · Atualizado em 19 de dezembro de 2026</p>
               </div>

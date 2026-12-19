@@ -50,7 +50,7 @@ export const HarmoniaScreen: React.FC<HarmoniaScreenProps> = ({
             </button>
           )}
           <img
-            src="/logo-vqc-simbolo.png"
+            src="/logo-vqc-simbolo.svg"
             alt="Logo Academia Voz que Conquista"
             className="w-14 h-14 object-contain shrink-0"
           />
@@ -117,7 +117,7 @@ export const HarmoniaScreen: React.FC<HarmoniaScreenProps> = ({
 
       <footer className="px-5 pt-4 pb-36 border-t border-white/5 flex flex-col items-center gap-1.5 text-center">
         <img
-          src="/logo-vqc-simbolo.png"
+          src="/logo-vqc-simbolo.svg"
           alt="Logo Academia Voz que Conquista"
           className="w-10 h-10 object-contain"
         />
