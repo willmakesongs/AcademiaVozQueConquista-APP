@@ -1155,7 +1155,7 @@ export default function TocarJunto() {
         </div>
         {papelBiblioteca?.podePublicar ? (
           <button onClick={publicarBiblioteca} disabled={publicando}
-            className={`${botao} w-full bg-brand-gradient py-2.5 text-white disabled:opacity-50`}>
+            className={`${botao} w-full whitespace-normal bg-brand-gradient py-2.5 leading-snug text-white disabled:opacity-50`}>
             {publicando ? 'Publicando…' : musica.bibliotecaId
               ? 'Atualizar esta música na biblioteca'
               : 'Publicar esta música calibrada na biblioteca'}
@@ -1172,9 +1172,9 @@ export default function TocarJunto() {
         <div className="flex gap-2">
           <input id="busca-youtube-tocar" value={buscaYoutube} onChange={(e) => setBuscaYoutube(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void buscarNoYoutube(); }}
-            placeholder="Nome da música ou do artista" className={`${campo} flex-1`} aria-label="Buscar música no YouTube" />
+            placeholder="Nome da música ou do artista" className={`${campo} min-w-0 flex-1`} aria-label="Buscar música no YouTube" />
           <button onClick={() => void buscarNoYoutube()} disabled={buscandoYoutube || gerando}
-            className={`${botao} bg-brand-gradient text-white disabled:opacity-50`}>
+            className={`${botao} shrink-0 bg-brand-gradient text-white disabled:opacity-50`}>
             {buscandoYoutube ? 'Buscando…' : 'Buscar'}
           </button>
         </div>
@@ -1203,8 +1203,8 @@ export default function TocarJunto() {
         <label className="text-sm font-semibold text-white" htmlFor="link-youtube-tocar">Ou cole o link do YouTube</label>
         <div className="flex gap-2">
           <input id="link-youtube-tocar" value={linkYoutube} onChange={(e) => setLinkYoutube(e.target.value)}
-            placeholder="Cole o link da música" className={`${campo} flex-1`} inputMode="url" />
-          <button onClick={() => void gerarRascunho()} disabled={gerando} className={`${botao} bg-brand-gradient text-white disabled:opacity-50`}>
+            placeholder="Cole o link da música" className={`${campo} min-w-0 flex-1`} inputMode="url" />
+          <button onClick={() => void gerarRascunho()} disabled={gerando} className={`${botao} shrink-0 bg-brand-gradient text-white disabled:opacity-50`}>
             {gerando ? 'Gerando…' : 'Gerar cifra'}
           </button>
         </div>

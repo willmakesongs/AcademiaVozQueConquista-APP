@@ -539,10 +539,15 @@ export async function buscarMusicasYoutube(
 
   const data = await response.json().catch(() => null);
   if (!response.ok || !Array.isArray(data?.resultados)) {
+    const erroServidor = typeof data?.error === 'string' ? data.error : '';
+    // Funcao antiga, ainda sem a acao de busca, responde pedindo a
+    // pergunta do chat. Para o aluno, o recado certo e o da ativacao.
+    const aguardandoAtivacao =
+      !erroServidor || erroServidor.includes('Escreva sua pergunta');
     throw new HarmoniaApiError(
-      typeof data?.error === 'string'
-        ? data.error
-        : 'A busca direta no YouTube ainda está sendo ativada. Por enquanto, cole o link da música aqui embaixo.',
+      aguardandoAtivacao
+        ? 'A busca direta no YouTube está pronta no app, falta só ativar a chave gratuita no servidor. Por enquanto, cole o link da música aqui embaixo, que gera a cifra do mesmo jeito.'
+        : erroServidor,
       response.status || 502,
     );
   }
