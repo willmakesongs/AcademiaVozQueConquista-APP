@@ -1,7 +1,11 @@
 // Audio do Assistente de Harmonia com amostras reais.
 // Piano: Salamander Grand Piano (Yamaha C5), licenca CC BY 3.0,
 // servido pelo CDN estavel do projeto Tone.js.
-// Violao de nylon: amostras tonejs-instruments, licenca CC BY 3.0.
+// Violao de nylon (acordes e frases): tonejs-instruments, CC BY 3.0.
+// Violao de aco do strumming: Meta Steel Guitar, CC0, amostrado corda
+// a corda com tres camadas de intensidade. Onde o navegador nao decodifica
+// Ogg Vorbis (iPhone), cai para o violao de aco FluidR3 GM, CC BY 3.0,
+// em MP3 nota a nota, sem deslocar altura.
 // Se a rede falhar ou a amostra nao existir, cai para um som
 // sintetizado simples via WebAudio, sem lancar erro para a tela.
 
@@ -9,6 +13,8 @@ import type { InstrumentoOuvir } from './teoria';
 
 const BASE_PIANO = 'https://tonejs.github.io/audio/salamander/';
 const BASE_VIOLAO = 'https://nbrosowsky.github.io/tonejs-instruments/samples/guitar-nylon/';
+const BASE_VIOLAO_ACO = 'https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments/meta-steel-guitar/ogg/';
+const BASE_VIOLAO_ACO_MP3 = 'https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/acoustic_guitar_steel-mp3/';
 
 let contexto: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -81,9 +87,66 @@ function conectarSaida(no: AudioNode, ganho: number): GainNode | null {
 
 const NOMES_AMOSTRA = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B'];
 
-function nomeArquivo(midi: number): string {
+function nomeNota(midi: number): string {
   const oitava = Math.floor(midi / 12) - 1;
-  return `${NOMES_AMOSTRA[((midi % 12) + 12) % 12]}${oitava}.mp3`;
+  return `${NOMES_AMOSTRA[((midi % 12) + 12) % 12]}${oitava}`;
+}
+
+function nomeArquivo(midi: number): string {
+  return `${nomeNota(midi)}.mp3`;
+}
+
+const NOMES_FLUID = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+/** Cordas do violao de aco amostrado, do grave para o agudo. */
+const CORDAS_ACO = [
+  { nome: 'StringLowE', aberta: 40 },
+  { nome: 'StringA', aberta: 45 },
+  { nome: 'StringD', aberta: 50 },
+  { nome: 'StringG', aberta: 55 },
+  { nome: 'StringB', aberta: 59 },
+  { nome: 'StringHighE', aberta: 64 },
+];
+
+let suporteOgg: boolean | null = null;
+function navegadorDecodificaOgg(): boolean {
+  if (suporteOgg === null) {
+    try {
+      suporteOgg = document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"') !== '';
+    } catch {
+      suporteOgg = false;
+    }
+  }
+  return suporteOgg;
+}
+
+/**
+ * URL da amostra de aco na corda certa e na camada de intensidade da
+ * batida: descida acentuada forte, descida normal media, subida e
+ * fantasma suaves. A camada muda o timbre da palhetada, nao so o volume.
+ */
+function urlAmostraAco(midi: number, cordaPreferida: number, intensidade: number): string {
+  const camada = intensidade >= 0.98 ? 'Vel03' : intensidade >= 0.72 ? 'Vel02' : 'Vel01';
+  const candidatas = CORDAS_ACO
+    .map((corda, idx) => ({ corda, idx, casa: midi - corda.aberta }))
+    .filter(({ corda, casa }) => casa >= 0 && casa <= 20 && !(corda.nome === 'StringLowE' && midi === 47))
+    .sort((a, b) => Math.abs(a.idx - cordaPreferida) - Math.abs(b.idx - cordaPreferida) || a.casa - b.casa);
+  const escolhida = candidatas[0]?.corda ?? CORDAS_ACO[2];
+  return `${BASE_VIOLAO_ACO}INSGuitarSteel_${escolhida.nome}_${camada}_${nomeNota(midi)}_01.ogg`;
+}
+
+async function carregarAmostraAco(
+  midi: number,
+  cordaPreferida: number,
+  intensidade: number,
+): Promise<AudioBuffer | null> {
+  if (navegadorDecodificaOgg()) {
+    const buffer = await carregarAmostra(urlAmostraAco(midi, cordaPreferida, intensidade));
+    if (buffer) return buffer;
+  }
+  const oitava = Math.floor(midi / 12) - 1;
+  const nome = `${NOMES_FLUID[((midi % 12) + 12) % 12]}${oitava}.mp3`;
+  return carregarAmostra(`${BASE_VIOLAO_ACO_MP3}${nome}`);
 }
 
 /** Amostras de piano disponiveis: A, C, D sustenido e F sustenido por oitava. */
@@ -478,31 +541,62 @@ async function tocarCordaBatida(
   duracaoSeg: number,
   frequenciaFiltro: number,
   sessao: number,
+  cordaIdx = -1,
+  intensidade = 0.85,
 ): Promise<void> {
   if (sessao !== sessaoAtual) return;
   const ctx = obterContexto();
   if (!ctx || !master) return;
-  const lista = instrumento === 'piano' ? AMOSTRAS_PIANO : AMOSTRAS_VIOLAO;
-  const base = instrumento === 'piano' ? BASE_PIANO : BASE_VIOLAO;
-  const amostraMidi = amostraMaisProxima(midi, lista);
-  const buffer = await carregarAmostra(`${base}${nomeArquivo(amostraMidi)}`);
+  const amostraMidi = instrumento === 'piano' ? amostraMaisProxima(midi, AMOSTRAS_PIANO) : midi;
+  const buffer = instrumento === 'piano'
+    ? await carregarAmostra(`${BASE_PIANO}${nomeArquivo(amostraMidi)}`)
+    : await carregarAmostraAco(midi, cordaIdx >= 0 ? cordaIdx : 2, intensidade);
   if (sessao !== sessaoAtual) return;
   try {
     const filtro = ctx.createBiquadFilter();
     filtro.type = 'lowpass';
     filtro.frequency.value = frequenciaFiltro;
-    filtro.Q.value = 0.45;
+    filtro.Q.value = 0.4;
+    // Corpo da caixa e presenca das cordas de aco, sem deixar oco.
+    const corpo = ctx.createBiquadFilter();
+    corpo.type = 'peaking';
+    corpo.frequency.value = 190;
+    corpo.Q.value = 0.7;
+    corpo.gain.value = instrumento === 'violao' && frequenciaFiltro > 1500 ? 2.6 : 0;
+    const presenca = ctx.createBiquadFilter();
+    presenca.type = 'peaking';
+    presenca.frequency.value = 3400;
+    presenca.Q.value = 0.8;
+    presenca.gain.value = instrumento === 'violao' && frequenciaFiltro > 3000 ? 1.7 : 0;
     const ganho = ctx.createGain();
     const inicio = Math.max(quando, ctx.currentTime);
     const fim = inicio + Math.max(0.06, duracaoSeg);
+    // Decaimento natural da corda: nada de murchar o som na mao, a
+    // amostra sustenta e so fecha no fim ou quando a proxima batida abafa.
     ganho.gain.setValueAtTime(0.0001, inicio);
-    ganho.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), inicio + 0.007);
-    ganho.gain.setTargetAtTime(Math.max(0.0002, volume * 0.42), inicio + 0.03, Math.max(0.05, duracaoSeg / 3));
-    ganho.gain.setValueAtTime(Math.max(0.0002, volume * 0.3), Math.max(inicio + 0.04, fim - 0.09));
+    ganho.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), inicio + 0.005);
+    ganho.gain.setTargetAtTime(Math.max(0.0002, volume * 0.8), inicio + 0.04, Math.max(0.12, duracaoSeg / 2.2));
+    const fechamento = Math.min(0.16, Math.max(0.03, duracaoSeg * 0.45));
+    ganho.gain.setValueAtTime(Math.max(0.0002, volume * 0.62), Math.max(inicio + 0.05, fim - fechamento));
     ganho.gain.exponentialRampToValueAtTime(0.0001, fim);
-    filtro.connect(ganho);
-    ganho.connect(master);
-    if (reverb) ganho.connect(reverb);
+    filtro.connect(corpo);
+    corpo.connect(presenca);
+    presenca.connect(ganho);
+    // Cada corda levemente no seu lugar do estereo, como na frente do aluno.
+    if (cordaIdx >= 0 && typeof ctx.createStereoPanner === 'function') {
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = -0.16 + cordaIdx * 0.064;
+      ganho.connect(pan);
+      pan.connect(master);
+    } else {
+      ganho.connect(master);
+    }
+    if (reverb) {
+      const envio = ctx.createGain();
+      envio.gain.value = instrumento === 'violao' ? (frequenciaFiltro > 1500 ? 1.7 : 0.7) : 1;
+      ganho.connect(envio);
+      envio.connect(reverb);
+    }
 
     const registrar = (fonte: AudioScheduledSourceNode) => {
       const registro: FonteBatida = { fonte, ganho };
@@ -557,14 +651,27 @@ export async function prepararAmostrasBatida(
   acordes: number[][],
   instrumento: InstrumentoOuvir,
 ): Promise<void> {
-  const lista = instrumento === 'piano' ? AMOSTRAS_PIANO : AMOSTRAS_VIOLAO;
-  const base = instrumento === 'piano' ? BASE_PIANO : BASE_VIOLAO;
-  const notas = new Set<number>();
-  for (const midis of acordes) {
-    const voicing = instrumento === 'violao' ? voicingViolao(midis) : midis;
-    for (const midi of voicing) notas.add(amostraMaisProxima(midi, lista));
+  if (instrumento === 'piano') {
+    const notas = new Set<number>();
+    for (const midis of acordes) {
+      for (const midi of midis) notas.add(amostraMaisProxima(midi, AMOSTRAS_PIANO));
+    }
+    await Promise.all([...notas].map((midi) => carregarAmostra(`${BASE_PIANO}${nomeArquivo(midi)}`)));
+    return;
   }
-  await Promise.all([...notas].map((midi) => carregarAmostra(`${base}${nomeArquivo(midi)}`)));
+  // Descida na camada media e subida na suave, corda a corda.
+  const pedidos = new Map<string, { midi: number; cordaIdx: number; intensidade: number }>();
+  for (const midis of acordes) {
+    const cordas = voicingViolao(midis);
+    cordas.forEach((midi, cordaIdx) => {
+      pedidos.set(`${midi}-${cordaIdx}-media`, { midi, cordaIdx, intensidade: 0.85 });
+      if (cordaIdx >= cordas.length - 4) {
+        pedidos.set(`${midi}-${cordaIdx}-suave`, { midi, cordaIdx, intensidade: 0.6 });
+      }
+    });
+  }
+  await Promise.all([...pedidos.values()].map(({ midi, cordaIdx, intensidade }) =>
+    carregarAmostraAco(midi, cordaIdx, intensidade)));
 }
 
 /**
@@ -611,29 +718,31 @@ export async function tocarBatida(
   const cordas = voicingViolao(midis);
   const descendo = tipo === 'baixo' || (tipo === 'fantasma' && (opcoes.direcaoFantasma ?? 'baixo') === 'baixo');
   if (tipo === 'fantasma') {
-    const notas = descendo ? cordas : [...cordas].reverse().slice(0, 4);
-    tocarRuidoBatida(quando, intensidade * 0.5, 0.11, descendo ? 1650 : 2050, sessao);
-    await Promise.all(notas.map((midi, idx) => tocarCordaBatida(
+    tocarRuidoBatida(quando, intensidade * 0.42, 0.11, descendo ? 1500 : 1900, sessao);
+    const comCorda = descendo
+      ? cordas.map((midi, cordaIdx) => ({ midi, cordaIdx }))
+      : cordas.map((midi, cordaIdx) => ({ midi, cordaIdx })).reverse().slice(0, 4);
+    await Promise.all(comCorda.map(({ midi, cordaIdx }, idx) => tocarCordaBatida(
       midi, instrumento, quando + idx * 0.01,
-      intensidade * 0.13, 0.09, 720, sessao,
+      intensidade * 0.11, 0.09, 760, sessao, cordaIdx, 0.55,
     )));
     return;
   }
 
   if (descendo) {
-    tocarRuidoBatida(quando, intensidade * 0.11, 0.05, 2550, sessao);
+    tocarRuidoBatida(quando, intensidade * 0.05, 0.045, 2900, sessao);
     await Promise.all(cordas.map((midi, idx) => tocarCordaBatida(
-      midi, instrumento, quando + idx * 0.017,
-      intensidade * Math.max(0.34, 0.68 - idx * 0.055),
-      duracao, 3900, sessao,
+      midi, instrumento, quando + idx * 0.014,
+      intensidade * Math.max(0.3, 0.56 - idx * 0.045),
+      duracao, 8200, sessao, idx, intensidade,
     )));
   } else {
-    const notas = [...cordas].reverse().slice(0, 4);
-    tocarRuidoBatida(quando, intensidade * 0.075, 0.042, 3150, sessao);
-    await Promise.all(notas.map((midi, idx) => tocarCordaBatida(
-      midi, instrumento, quando + idx * 0.012,
-      intensidade * Math.max(0.2, 0.4 - idx * 0.045),
-      duracao * 0.78, 4700, sessao,
+    const notas = cordas.map((midi, cordaIdx) => ({ midi, cordaIdx })).reverse().slice(0, 4);
+    tocarRuidoBatida(quando, intensidade * 0.035, 0.04, 3400, sessao);
+    await Promise.all(notas.map(({ midi, cordaIdx }, idx) => tocarCordaBatida(
+      midi, instrumento, quando + idx * 0.011,
+      intensidade * Math.max(0.18, 0.36 - idx * 0.04),
+      duracao * 0.85, 9200, sessao, cordaIdx, intensidade * 0.72,
     )));
   }
 }

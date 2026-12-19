@@ -13,6 +13,10 @@
 //            X-Harmonia-Usage e X-Harmonia-Limit.
 //   Erro: JSON { error: "mensagem amigavel" } com 400, 401, 403, 429,
 //         502 ou 503. Nunca devolve detalhe tecnico do provedor.
+//   Busca no YouTube: Body { acao: "buscar-youtube", termo } devolve
+//   JSON { resultados: [{ videoId, titulo, canal, miniatura }] } usando
+//   a YouTube Data API v3 com a chave YOUTUBE_API_KEY dos Secrets.
+//   Nao consome o limite diario de perguntas da IA.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
@@ -189,6 +193,97 @@ async function fetchYouTubeMeta(videoId: string): Promise<YouTubeMeta | null> {
   }
 }
 
+interface ResultadoBusca {
+  videoId: string
+  titulo: string
+  canal: string
+  miniatura: string
+}
+
+// Cache curto por termo: a cota gratuita de busca do YouTube e de
+// 100 buscas por dia no projeto, entao repetir a mesma busca nao
+// pode gastar cota de novo.
+const cacheBusca = new Map<string, { quando: number; resultados: ResultadoBusca[] }>()
+const CACHE_BUSCA_MS = 15 * 60 * 1000
+
+function decodificarEntidades(texto: string): string {
+  return texto
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+}
+
+async function buscarNoYoutube(termo: string): Promise<Response> {
+  const chave = termo.toLowerCase()
+  const emCache = cacheBusca.get(chave)
+  if (emCache && Date.now() - emCache.quando < CACHE_BUSCA_MS) {
+    return new Response(JSON.stringify({ resultados: emCache.resultados }), {
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    })
+  }
+  const apiKey = Deno.env.get('YOUTUBE_API_KEY')
+  if (!apiKey) {
+    console.error('harmonia-ai-brain: YOUTUBE_API_KEY ausente nos Secrets')
+    return jsonError(
+      503,
+      'A busca direta no YouTube ainda está sendo ativada. Por enquanto, cole o link da música aqui embaixo.',
+    )
+  }
+  const params = new URLSearchParams({
+    part: 'snippet',
+    type: 'video',
+    maxResults: '8',
+    q: termo,
+    safeSearch: 'moderate',
+    relevanceLanguage: 'pt',
+    regionCode: 'BR',
+    videoEmbeddable: 'true',
+    key: apiKey,
+  })
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 8000)
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
+      { signal: controller.signal },
+    )
+    if (!res.ok) {
+      console.error('harmonia-ai-brain: busca no YouTube recusada', res.status)
+      return jsonError(
+        res.status === 403 ? 429 : 502,
+        res.status === 403
+          ? 'A busca no YouTube atingiu o limite de hoje. Cole o link da música aqui embaixo, que funciona do mesmo jeito.'
+          : 'Não consegui buscar no YouTube agora. Tente de novo ou cole o link da música.',
+      )
+    }
+    const data = await res.json()
+    const resultados: ResultadoBusca[] = (Array.isArray(data?.items) ? data.items : [])
+      .filter((item: any) => typeof item?.id?.videoId === 'string')
+      .map((item: any) => ({
+        videoId: item.id.videoId,
+        titulo: decodificarEntidades(sanitize(item.snippet?.title, 200)),
+        canal: decodificarEntidades(sanitize(item.snippet?.channelTitle, 120)),
+        miniatura:
+          item.snippet?.thumbnails?.medium?.url ??
+          item.snippet?.thumbnails?.default?.url ??
+          '',
+      }))
+      .filter((r: ResultadoBusca) => r.titulo)
+    if (cacheBusca.size > 100) cacheBusca.clear()
+    cacheBusca.set(chave, { quando: Date.now(), resultados })
+    return new Response(JSON.stringify({ resultados }), {
+      headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+    })
+  } catch {
+    console.error('harmonia-ai-brain: falha de rede na busca do YouTube')
+    return jsonError(502, 'Não consegui buscar no YouTube agora. Tente de novo ou cole o link da música.')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -246,6 +341,15 @@ serve(async (req) => {
       body = await req.json()
     } catch {
       return jsonError(400, 'Não consegui ler sua pergunta. Tente enviar de novo.')
+    }
+    // Busca direta no YouTube: aluno ativo ja validado acima, sem
+    // consumir o limite diario de perguntas da IA.
+    if (body.acao === 'buscar-youtube') {
+      const termo = sanitize(body.termo, 120)
+      if (termo.length < 2) {
+        return jsonError(400, 'Digite o nome da música ou do artista para buscar.')
+      }
+      return buscarNoYoutube(termo)
     }
     const rawMessage = typeof body.message === 'string' ? body.message : ''
     if (rawMessage.trim().length > MAX_MESSAGE_CHARS) {

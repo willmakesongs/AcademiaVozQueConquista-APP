@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AcordeInfo, InstrumentoOuvir } from '../../services/harmonia/teoria';
 import { formasCAGED, midisDoAcorde, montarAcorde, nomeNota, parseAcorde } from '../../services/harmonia/teoria';
 import { pararTudo, prepararAmostrasBatida, tocarBatida, tocarClique } from '../../services/harmonia/audio';
-import { askHarmonia } from '../../services/harmonia/api';
+import { askHarmonia, buscarMusicasYoutube } from '../../services/harmonia/api';
+import type { ResultadoBuscaYoutube } from '../../services/harmonia/api';
 import { carregarBiblioteca, publicarNaBiblioteca } from '../../services/harmonia/biblioteca';
 import type { MusicaBiblioteca, PapelBiblioteca } from '../../services/harmonia/biblioteca';
 import TecladoPiano from './TecladoPiano';
@@ -208,6 +209,10 @@ export default function TocarJunto() {
   });
   const [aviso, setAviso] = useState('');
   const [linkYoutube, setLinkYoutube] = useState('');
+  const [buscaYoutube, setBuscaYoutube] = useState('');
+  const [buscandoYoutube, setBuscandoYoutube] = useState(false);
+  const [resultadosYoutube, setResultadosYoutube] = useState<ResultadoBuscaYoutube[]>([]);
+  const [erroBuscaYoutube, setErroBuscaYoutube] = useState('');
   const [gerando, setGerando] = useState(false);
   const [progressaoTexto, setProgressaoTexto] = useState('');
   const [parteAlvoId, setParteAlvoId] = useState(MUSICA_EXEMPLO.partes[0].id);
@@ -358,7 +363,7 @@ export default function TocarJunto() {
           : indicePadrao % 2 === 0 ? 0.78 : 0.66;
         void tocarBatida(midisDoAcorde(info), instrumento, tipo, {
           atrasoSeg: Math.max(0, atrasoSeg),
-          duracaoSeg: (segPorTempo / 2) * 1.9,
+          duracaoSeg: (segPorTempo / 2) * 2.8,
           intensidade,
           direcaoFantasma: indicePadrao % 2 === 0 ? 'baixo' : 'cima',
         });
@@ -667,8 +672,42 @@ export default function TocarJunto() {
     setAviso('Progressão aplicada na parte escolhida.');
   };
 
-  const gerarRascunho = async () => {
-    const videoId = extrairVideoId(linkYoutube.trim());
+  const buscarNoYoutube = async () => {
+    const termo = buscaYoutube.trim();
+    if (termo.length < 2) { setErroBuscaYoutube('Digite o nome da música ou do artista.'); return; }
+    // Se a pessoa colar o link direto na busca, ja gera a cifra.
+    if (extrairVideoId(termo)) {
+      setLinkYoutube(termo);
+      setResultadosYoutube([]);
+      setErroBuscaYoutube('');
+      void gerarRascunho(termo);
+      return;
+    }
+    setBuscandoYoutube(true);
+    setErroBuscaYoutube('');
+    try {
+      const resultados = await buscarMusicasYoutube(termo);
+      setResultadosYoutube(resultados);
+      if (!resultados.length) setErroBuscaYoutube('Nenhum vídeo encontrado com essa busca. Tente o nome da música com o artista.');
+    } catch (e: any) {
+      setResultadosYoutube([]);
+      setErroBuscaYoutube(e?.message ?? 'Não consegui buscar agora. Cole o link da música aqui embaixo.');
+    } finally {
+      setBuscandoYoutube(false);
+    }
+  };
+
+  const usarResultadoYoutube = (r: ResultadoBuscaYoutube) => {
+    const link = `https://youtu.be/${r.videoId}`;
+    setLinkYoutube(link);
+    setResultadosYoutube([]);
+    setErroBuscaYoutube('');
+    void gerarRascunho(link);
+  };
+
+  const gerarRascunho = async (linkDireto?: string) => {
+    const link = (linkDireto ?? linkYoutube).trim();
+    const videoId = extrairVideoId(link);
     if (!videoId) { setAviso('Cole um link válido do YouTube para gerar o rascunho.'); return; }
     setGerando(true);
     setAviso('');
@@ -701,7 +740,7 @@ export default function TocarJunto() {
       const dados = JSON.parse(trecho[0]);
       if (!dados.conhecida || !Array.isArray(dados.partes) || !dados.partes.length) {
         setAviso('Não conheço essa música com segurança para gerar a cifra sem ouvir o áudio. Monte a progressão no editor abaixo ou peça ao professor para conferir e montar com você.');
-        setMusica((m) => ({ ...m, videoId, videoUrl: linkYoutube.trim() }));
+        setMusica((m) => ({ ...m, videoId, videoUrl: link }));
         setModo('video');
         return;
       }
@@ -723,7 +762,7 @@ export default function TocarJunto() {
         formula,
         partes,
         videoId,
-        videoUrl: linkYoutube.trim(),
+        videoUrl: link,
         tom: dados.tom ? String(dados.tom) : undefined,
         fonte: dados.fonte ? String(dados.fonte) : undefined,
         capo: Math.min(7, Math.max(0, Number(dados.capo) || 0)),
@@ -740,7 +779,7 @@ export default function TocarJunto() {
         : 'Rascunho gerado com a estrutura completa proposta. Confira os acordes e as repetições ouvindo a gravação, corrija o que estiver errado e calibre o tempo 1 uma vez. Depois salve a música.');
     } catch {
       setAviso('Não consegui gerar o rascunho agora. Confira se está logado como aluno ativo e tente de novo, ou monte a progressão no editor.');
-      setMusica((m) => ({ ...m, videoId, videoUrl: linkYoutube.trim() }));
+      setMusica((m) => ({ ...m, videoId, videoUrl: link }));
       setModo('video');
       setSecaoAberta(null);
     } finally {
@@ -782,7 +821,7 @@ export default function TocarJunto() {
         : indicePadrao % 2 === 0 ? 0.78 : 0.66;
       void tocarBatida(midis, instrumento, tipo, {
         atrasoSeg: 0.06 + sub * subSeg,
-        duracaoSeg: subSeg * 1.9,
+        duracaoSeg: subSeg * 2.8,
         intensidade,
         direcaoFantasma: indicePadrao % 2 === 0 ? 'baixo' : 'cima',
       });
@@ -1079,7 +1118,7 @@ export default function TocarJunto() {
       </div>
 
       <div className="space-y-2">
-        {cabecalhoSecao('musicas', 'Músicas', 'Biblioteca da academia, salvar e link do YouTube')}
+        {cabecalhoSecao('musicas', 'Músicas', 'Biblioteca, busca no YouTube e salvar')}
         {secaoAberta === 'musicas' && (
           <div className="space-y-3">
       {/* Biblioteca calibrada compartilhada da academia */}
@@ -1129,11 +1168,43 @@ export default function TocarJunto() {
       </div>
 
       <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
-        <label className="text-sm font-semibold text-white" htmlFor="link-youtube-tocar">Link do YouTube para gerar a cifra</label>
+        <label className="text-sm font-semibold text-white" htmlFor="busca-youtube-tocar">Buscar música no YouTube</label>
+        <div className="flex gap-2">
+          <input id="busca-youtube-tocar" value={buscaYoutube} onChange={(e) => setBuscaYoutube(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void buscarNoYoutube(); }}
+            placeholder="Nome da música ou do artista" className={`${campo} flex-1`} aria-label="Buscar música no YouTube" />
+          <button onClick={() => void buscarNoYoutube()} disabled={buscandoYoutube || gerando}
+            className={`${botao} bg-brand-gradient text-white disabled:opacity-50`}>
+            {buscandoYoutube ? 'Buscando…' : 'Buscar'}
+          </button>
+        </div>
+        {erroBuscaYoutube && <p className="text-xs leading-relaxed text-amber-200/90">{erroBuscaYoutube}</p>}
+        {resultadosYoutube.length > 0 && (
+          <div className="space-y-1.5">
+            {resultadosYoutube.map((r) => (
+              <button key={r.videoId} onClick={() => usarResultadoYoutube(r)} disabled={gerando}
+                className="flex w-full items-center gap-3 rounded-xl bg-white/5 px-2.5 py-2 text-left transition hover:bg-white/10 disabled:opacity-50">
+                {r.miniatura
+                  ? <img src={r.miniatura} alt="" className="h-12 w-20 shrink-0 rounded-lg object-cover" loading="lazy" />
+                  : <span className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-white/10 text-lg text-white">▶</span>}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold leading-snug text-white">{r.titulo}</span>
+                  <span className="block truncate text-xs text-gray-400">{r.canal}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-brand-gradient px-3 py-1 text-xs font-bold text-white">Usar</span>
+              </button>
+            ))}
+            <p className="text-xs text-gray-400">Toque numa música para gerar a cifra e tocar junto com o vídeo.</p>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
+        <label className="text-sm font-semibold text-white" htmlFor="link-youtube-tocar">Ou cole o link do YouTube</label>
         <div className="flex gap-2">
           <input id="link-youtube-tocar" value={linkYoutube} onChange={(e) => setLinkYoutube(e.target.value)}
             placeholder="Cole o link da música" className={`${campo} flex-1`} inputMode="url" />
-          <button onClick={gerarRascunho} disabled={gerando} className={`${botao} bg-brand-gradient text-white disabled:opacity-50`}>
+          <button onClick={() => void gerarRascunho()} disabled={gerando} className={`${botao} bg-brand-gradient text-white disabled:opacity-50`}>
             {gerando ? 'Gerando…' : 'Gerar cifra'}
           </button>
         </div>

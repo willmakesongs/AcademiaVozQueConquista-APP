@@ -489,3 +489,64 @@ export async function askHarmonia(
   }
   return { texto, usoHoje, limiteDiario };
 }
+
+// ---------------------------------------------------------------------------
+// Busca de musicas direto no YouTube, pela mesma Edge Function.
+// A chave da YouTube Data API fica nos Secrets do Supabase, nunca no
+// navegador. Sem a chave configurada, a funcao responde com mensagem
+// amigavel e o campo de colar link continua funcionando.
+// ---------------------------------------------------------------------------
+
+export interface ResultadoBuscaYoutube {
+  videoId: string;
+  titulo: string;
+  canal: string;
+  miniatura: string;
+}
+
+export async function buscarMusicasYoutube(
+  termo: string,
+): Promise<ResultadoBuscaYoutube[]> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) {
+    throw new HarmoniaApiError(
+      'Entre com sua conta de aluno para buscar músicas no YouTube.',
+      401,
+    );
+  }
+  const supabaseUrl =
+    (supabase as any).supabaseUrl ?? 'https://sedjnyryixudxmmkeoam.supabase.co';
+  const anonKey = (supabase as any).supabaseKey ?? '';
+
+  let response: Response;
+  try {
+    response = await fetch(`${supabaseUrl}/functions/v1/harmonia-ai-brain`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+        apikey: anonKey,
+      },
+      body: JSON.stringify({ acao: 'buscar-youtube', termo }),
+    });
+  } catch {
+    throw new HarmoniaApiError(
+      'Não consegui buscar agora. Confira sua conexão e tente de novo.',
+      0,
+    );
+  }
+
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(data?.resultados)) {
+    throw new HarmoniaApiError(
+      typeof data?.error === 'string'
+        ? data.error
+        : 'A busca direta no YouTube ainda está sendo ativada. Por enquanto, cole o link da música aqui embaixo.',
+      response.status || 502,
+    );
+  }
+  return data.resultados.filter(
+    (r: any) => r && typeof r.videoId === 'string' && typeof r.titulo === 'string',
+  );
+}
