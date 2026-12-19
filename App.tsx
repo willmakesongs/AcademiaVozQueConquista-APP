@@ -20,6 +20,7 @@ const CalendarScreen = React.lazy(() => import('./screens/CalendarScreen').then(
 const TwisterScreen = React.lazy(() => import('./screens/TwisterScreen').then(m => ({ default: m.TwisterScreen })));
 const BreathingScreen = React.lazy(() => import('./screens/BreathingScreen').then(m => ({ default: m.BreathingScreen })));
 const ChatScreen = React.lazy(() => import('./screens/ChatScreen').then(m => ({ default: m.ChatScreen })));
+const HarmoniaScreen = React.lazy(() => import('./screens/HarmoniaScreen').then(m => ({ default: m.HarmoniaScreen })));
 const StudioScreen = React.lazy(() => import('./screens/StudioScreen').then(m => ({ default: m.StudioScreen })));
 const BlockedScreen = React.lazy(() => import('./screens/BlockedScreen').then(m => ({ default: m.BlockedScreen })));
 const VisitorConversionScreen = React.lazy(() => import('./screens/VisitorConversionScreen').then(m => ({ default: m.VisitorConversionScreen })));
@@ -29,6 +30,8 @@ const AppContent = () => {
   const { user, loading, signOut, visitorTimeRemaining } = useAuth();
   const { isPlaying, activeUrl } = usePlayback();
   const [screen, setScreen] = useState<Screen>(Screen.LOGIN);
+  const [harmoniaInitial, setHarmoniaInitial] = useState<{ question?: string; tool?: string }>({});
+  const openHarmonia = (opts?: { question?: string; tool?: string }) => { setHarmoniaInitial(opts || {}); setScreen(Screen.HARMONIA); };
   const [previousScreen, setPreviousScreen] = useState<Screen>(Screen.LIBRARY);
   const [currentVocalize, setCurrentVocalize] = useState<Vocalize | null>(null);
   const [libraryResetKey, setLibraryResetKey] = useState(0);
@@ -323,6 +326,16 @@ const AppContent = () => {
         return (
           <ChatScreen
             onBack={() => setScreen(previousScreen)}
+            onOpenHarmonia={() => openHarmonia()}
+          />
+        );
+      case Screen.HARMONIA:
+        return (
+          <HarmoniaScreen
+            onBack={() => setScreen(previousScreen)}
+            onOpenLorena={() => setScreen(Screen.CHAT)}
+            initialQuestion={harmoniaInitial.question}
+            initialTool={harmoniaInitial.tool}
           />
         );
       case Screen.STUDIO:
@@ -345,6 +358,7 @@ const AppContent = () => {
             onSaveScrollY={setLibraryScrollY}
             activeCourseSlug={libraryActiveCourseSlug}
             onActiveCourseSlugChange={setLibraryActiveCourseSlug}
+            onOpenHarmonia={openHarmonia}
           />
         );
       case Screen.ROUTINE:
