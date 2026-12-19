@@ -14,6 +14,23 @@ let contexto: AudioContext | null = null;
 let master: GainNode | null = null;
 let reverb: ConvolverNode | null = null;
 const fontesAtivas = new Set<AudioScheduledSourceNode>();
+const temporizadores = new Set<ReturnType<typeof setTimeout>>();
+let sessaoAtual = 0;
+
+function agendar(fn: () => void, atrasoSeg: number, sessao: number): void {
+  const id = setTimeout(() => {
+    temporizadores.delete(id);
+    if (sessao === sessaoAtual) fn();
+  }, Math.max(0, atrasoSeg * 1000));
+  temporizadores.add(id);
+}
+
+async function aguardar(segundos: number, sessao: number): Promise<void> {
+  const fim = Date.now() + segundos * 1000;
+  while (sessao === sessaoAtual && Date.now() < fim) {
+    await new Promise((r) => setTimeout(r, Math.min(80, fim - Date.now())));
+  }
+}
 const cacheAmostras = new Map<string, Promise<AudioBuffer | null>>();
 
 function obterContexto(): AudioContext | null {
@@ -117,7 +134,8 @@ async function carregarAmostra(url: string): Promise<AudioBuffer | null> {
 }
 
 /** Som sintetizado de reserva, nunca lanca erro. */
-function tocarSintetizado(midi: number, instrumento: InstrumentoOuvir, quando: number, duracao: number, volume: number) {
+function tocarSintetizado(midi: number, instrumento: InstrumentoOuvir, quando: number, duracao: number, volume: number, sessao: number = sessaoAtual) {
+  if (sessao !== sessaoAtual) return;
   const ctx = obterContexto();
   if (!ctx || !master) return;
   try {
@@ -158,15 +176,18 @@ async function tocarNotaInterna(
   quando: number,
   duracao: number,
   volume: number,
+  sessao: number = sessaoAtual,
 ): Promise<void> {
+  if (sessao !== sessaoAtual) return;
   const ctx = obterContexto();
   if (!ctx) return;
   const lista = instrumento === 'piano' ? AMOSTRAS_PIANO : AMOSTRAS_VIOLAO;
   const base = instrumento === 'piano' ? BASE_PIANO : BASE_VIOLAO;
   const amostraMidi = amostraMaisProxima(midi, lista);
   const buffer = await carregarAmostra(`${base}${nomeArquivo(amostraMidi)}`);
+  if (sessao !== sessaoAtual) return;
   if (!buffer || !master) {
-    tocarSintetizado(midi, instrumento, quando, duracao, volume);
+    tocarSintetizado(midi, instrumento, quando, duracao, volume, sessao);
     return;
   }
   try {
@@ -186,8 +207,25 @@ async function tocarNotaInterna(
     fonte.start(inicio);
     fonte.stop(fim + 0.05);
   } catch {
-    tocarSintetizado(midi, instrumento, quando, duracao, volume);
+    tocarSintetizado(midi, instrumento, quando, duracao, volume, sessao);
   }
+}
+
+/** Para tudo que estiver soando e cancela sequencias agendadas. */
+export function pararTudo(): void {
+  sessaoAtual += 1;
+  for (const id of temporizadores) clearTimeout(id);
+  temporizadores.clear();
+  for (const fonte of fontesAtivas) {
+    try { fonte.stop(); } catch { /* ja parou */ }
+  }
+  fontesAtivas.clear();
+}
+
+/** Nova sessao de reproducao: interrompe qualquer audio anterior. */
+function novaSessao(): number {
+  pararTudo();
+  return sessaoAtual;
 }
 
 /** Toca uma nota MIDI no instrumento escolhido. */
@@ -198,8 +236,25 @@ export async function tocarNota(
 ): Promise<void> {
   const ctx = obterContexto();
   if (!ctx) return;
+  const sessao = novaSessao();
   const quando = ctx.currentTime + (opcoes.atrasoSeg ?? 0);
-  await tocarNotaInterna(midi, instrumento, quando, opcoes.duracaoSeg ?? 2.2, opcoes.volume ?? 0.8);
+  await tocarNotaInterna(midi, instrumento, quando, opcoes.duracaoSeg ?? 2.2, opcoes.volume ?? 0.8, sessao);
+}
+
+async function tocarAcordeInterno(
+  midis: number[],
+  instrumento: InstrumentoOuvir,
+  atrasoSeg: number,
+  duracaoSeg: number,
+  sessao: number,
+): Promise<void> {
+  const ctx = obterContexto();
+  if (!ctx || midis.length === 0) return;
+  const ordenadas = [...midis].sort((a, b) => a - b);
+  const inicio = ctx.currentTime + atrasoSeg;
+  const passo = instrumento === 'violao' ? 0.09 : 0.012;
+  await Promise.all(ordenadas.map((midi, idx) =>
+    tocarNotaInterna(midi, instrumento, inicio + idx * passo, duracaoSeg, idx === 0 ? 0.9 : 0.72, sessao)));
 }
 
 /**
@@ -211,48 +266,112 @@ export async function tocarAcorde(
   instrumento: InstrumentoOuvir,
   opcoes: { atrasoSeg?: number; duracaoSeg?: number } = {},
 ): Promise<void> {
-  const ctx = obterContexto();
-  if (!ctx || midis.length === 0) return;
-  const ordenadas = [...midis].sort((a, b) => a - b);
-  const inicio = ctx.currentTime + (opcoes.atrasoSeg ?? 0);
-  const duracao = opcoes.duracaoSeg ?? 2.6;
-  const passo = instrumento === 'violao' ? 0.09 : 0.012;
-  await Promise.all(ordenadas.map((midi, idx) =>
-    tocarNotaInterna(midi, instrumento, inicio + idx * passo, duracao, idx === 0 ? 0.9 : 0.72)));
+  const sessao = novaSessao();
+  await tocarAcordeInterno(midis, instrumento, opcoes.atrasoSeg ?? 0, opcoes.duracaoSeg ?? 2.6, sessao);
+  await aguardar((opcoes.atrasoSeg ?? 0) + 1.6, sessao);
 }
 
-/** Toca uma progressao de acordes, um por vez. */
+/**
+ * Toca uma progressao de acordes, um por vez, avisando o indice de cada
+ * acorde no momento em que ele comeca, para o destaque sincronizado.
+ */
 export async function tocarProgressao(
   acordes: number[][],
   instrumento: InstrumentoOuvir,
   intervaloSeg = 1.5,
+  onPasso?: (indice: number) => void,
 ): Promise<void> {
   const ctx = obterContexto();
   if (!ctx) return;
+  const sessao = novaSessao();
+  acordes.forEach((_, idx) => agendar(() => onPasso?.(idx), idx * intervaloSeg, sessao));
   await Promise.all(acordes.map((midis, idx) =>
-    tocarAcorde(midis, instrumento, { atrasoSeg: idx * intervaloSeg, duracaoSeg: intervaloSeg + 0.9 })));
+    tocarAcordeInterno(midis, instrumento, idx * intervaloSeg, intervaloSeg + 0.9, sessao)));
+  await aguardar(acordes.length * intervaloSeg, sessao);
 }
 
 /** Toca uma escala nota a nota, subindo e descendo se pedido. */
 export async function tocarEscala(
   midis: number[],
   instrumento: InstrumentoOuvir,
-  opcoes: { passoSeg?: number; descer?: boolean } = {},
+  opcoes: { passoSeg?: number; descer?: boolean; onPasso?: (indice: number) => void } = {},
 ): Promise<void> {
   const ctx = obterContexto();
   if (!ctx) return;
+  const sessao = novaSessao();
   const sequencia = opcoes.descer ? [...midis, ...[...midis].reverse().slice(1)] : midis;
   const passo = opcoes.passoSeg ?? 0.34;
+  sequencia.forEach((_, idx) => {
+    const indiceOriginal = idx < midis.length ? idx : midis.length * 2 - 2 - idx;
+    agendar(() => opcoes.onPasso?.(indiceOriginal), idx * passo, sessao);
+  });
   await Promise.all(sequencia.map((midi, idx) =>
-    tocarNotaInterna(midi, instrumento, ctx.currentTime + idx * passo, 1.4, 0.8)));
+    tocarNotaInterna(midi, instrumento, ctx.currentTime + idx * passo, 1.4, 0.8, sessao)));
+  await aguardar(sequencia.length * passo + 0.3, sessao);
 }
 
-/** Para tudo que estiver soando. */
-export function pararTudo(): void {
-  for (const fonte of fontesAtivas) {
-    try { fonte.stop(); } catch { /* ja parou */ }
+export interface NotaFraseAudio {
+  midi: number;
+  /** Duracao em tempos, 1 = seminima. */
+  duracaoTempos: number;
+}
+
+/** Toca uma frase nota a nota com amostras reais, avisando cada nota. */
+export async function tocarFrase(
+  notas: NotaFraseAudio[],
+  instrumento: InstrumentoOuvir,
+  opcoes: { bpm?: number; onPasso?: (indice: number) => void } = {},
+): Promise<void> {
+  const ctx = obterContexto();
+  if (!ctx || notas.length === 0) return;
+  const sessao = novaSessao();
+  const segPorTempo = 60 / (opcoes.bpm ?? 92);
+  let acumulado = 0;
+  const inicios = notas.map((nota) => {
+    const inicio = acumulado;
+    acumulado += nota.duracaoTempos * segPorTempo;
+    return inicio;
+  });
+  notas.forEach((_, idx) => agendar(() => opcoes.onPasso?.(idx), inicios[idx], sessao));
+  await Promise.all(notas.map((nota, idx) =>
+    tocarNotaInterna(nota.midi, instrumento, ctx.currentTime + inicios[idx],
+      Math.max(0.5, nota.duracaoTempos * segPorTempo + 0.7), 0.85, sessao)));
+  await aguardar(acumulado + 0.3, sessao);
+}
+
+/**
+ * Acorde de acompanhamento sem reiniciar a sessao, para o Tocar junto
+ * encadear compassos. pararTudo continua interrompendo tudo.
+ */
+export async function tocarAcordeContinuo(
+  midis: number[],
+  instrumento: InstrumentoOuvir,
+  duracaoSeg = 2.6,
+): Promise<void> {
+  await tocarAcordeInterno(midis, instrumento, 0, duracaoSeg, sessaoAtual);
+}
+
+/** Clique curto de metronomo, acento no tempo 1. Nao reinicia a sessao. */
+export function tocarClique(acento = false): void {
+  const ctx = obterContexto();
+  if (!ctx || !master) return;
+  try {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = acento ? 1560 : 1040;
+    const g = ctx.createGain();
+    const agora = ctx.currentTime;
+    g.gain.setValueAtTime(acento ? 0.32 : 0.2, agora);
+    g.gain.exponentialRampToValueAtTime(0.0001, agora + 0.07);
+    osc.connect(g);
+    g.connect(master);
+    fontesAtivas.add(osc);
+    osc.onended = () => fontesAtivas.delete(osc);
+    osc.start(agora);
+    osc.stop(agora + 0.09);
+  } catch {
+    // Metronomo e apoio, falha silenciosa.
   }
-  fontesAtivas.clear();
 }
 
 /** Creditos das amostras, para o rodape das Ferramentas. */

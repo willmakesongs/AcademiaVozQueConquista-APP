@@ -830,7 +830,8 @@ export interface FormaCAGED {
 export const AFINACAO_VIOLAO_MIDI = [40, 45, 50, 55, 59, 64]; // E A D G B E, da 6a para a 1a
 
 interface TemplateForma {
-  /** Casas relativas a casa da fundamental na corda raiz, -1 = abafada. */
+  /** Casas relativas a casa da fundamental na corda raiz, -99 = abafada.
+   *  Valores negativos maiores que -99 sao casas abaixo da fundamental. */
   casas: number[];
   dedos: number[];
   cordaRaiz: number; // indice 0..5 da corda da fundamental
@@ -842,24 +843,24 @@ interface TemplateForma {
  */
 const TEMPLATES_CAGED: Record<string, Record<string, TemplateForma>> = {
   C: {
-    '': { casas: [-1, 0, -1, -3, -2, -3], dedos: [0, 3, 2, 0, 1, 0], cordaRaiz: 1 },
-    m: { casas: [-1, 0, -2, -3, -2, -3], dedos: [0, 3, 2, 1, 1, 1], cordaRaiz: 1 },
-    '7': { casas: [-1, 0, -1, 0, -2, -3], dedos: [0, 3, 2, 4, 1, 0], cordaRaiz: 1 },
-    '7M': { casas: [-1, 0, -1, -3, -3, -3], dedos: [0, 3, 2, 0, 0, 0], cordaRaiz: 1 },
-    m7: { casas: [-1, 0, 2, 0, 1, 0], dedos: [0, 2, 4, 1, 3, 1], cordaRaiz: 1 },
+    '': { casas: [-99, 0, -1, -3, -2, -3], dedos: [0, 3, 2, 0, 1, 0], cordaRaiz: 1 },
+    m: { casas: [-99, 0, 2, 2, 1, 0], dedos: [0, 1, 3, 4, 2, 1], cordaRaiz: 1 },
+    '7': { casas: [-99, 0, -1, 0, -2, -3], dedos: [0, 3, 2, 4, 1, 0], cordaRaiz: 1 },
+    '7M': { casas: [-99, 0, -1, -3, -3, -3], dedos: [0, 3, 2, 0, 0, 0], cordaRaiz: 1 },
+    m7: { casas: [-99, 0, 2, 0, 1, 0], dedos: [0, 2, 4, 1, 3, 1], cordaRaiz: 1 },
   },
   A: {
-    '': { casas: [-1, 0, 2, 2, 2, 0], dedos: [0, 1, 2, 3, 4, 1], cordaRaiz: 1 },
-    m: { casas: [-1, 0, 2, 2, 1, 0], dedos: [0, 1, 3, 4, 2, 1], cordaRaiz: 1 },
-    '7': { casas: [-1, 0, 2, 0, 2, 0], dedos: [0, 1, 3, 1, 4, 1], cordaRaiz: 1 },
-    '7M': { casas: [-1, 0, 2, 1, 2, 0], dedos: [0, 1, 3, 2, 4, 1], cordaRaiz: 1 },
-    m7: { casas: [-1, 0, 2, 0, 1, 0], dedos: [0, 1, 3, 1, 2, 1], cordaRaiz: 1 },
+    '': { casas: [-99, 0, 2, 2, 2, 0], dedos: [0, 1, 2, 3, 4, 1], cordaRaiz: 1 },
+    m: { casas: [-99, 0, 2, 2, 1, 0], dedos: [0, 1, 3, 4, 2, 1], cordaRaiz: 1 },
+    '7': { casas: [-99, 0, 2, 0, 2, 0], dedos: [0, 1, 3, 1, 4, 1], cordaRaiz: 1 },
+    '7M': { casas: [-99, 0, 2, 1, 2, 0], dedos: [0, 1, 3, 2, 4, 1], cordaRaiz: 1 },
+    m7: { casas: [-99, 0, 2, 0, 1, 0], dedos: [0, 1, 3, 1, 2, 1], cordaRaiz: 1 },
   },
   G: {
     '': { casas: [0, -1, -3, -3, -3, 0], dedos: [3, 2, 1, 1, 1, 4], cordaRaiz: 0 },
     m: { casas: [0, -2, -3, -3, 0, 0], dedos: [3, 2, 1, 1, 4, 4], cordaRaiz: 0 },
     '7': { casas: [0, -1, -3, -3, -3, -2], dedos: [3, 2, 1, 1, 1, 4], cordaRaiz: 0 },
-    '7M': { casas: [0, -1, -3, -2, -3, -1], dedos: [3, 2, 1, 2, 1, 4], cordaRaiz: 0 },
+    '7M': { casas: [0, -1, -3, -4, -3, -1], dedos: [3, 2, 1, 1, 1, 4], cordaRaiz: 0 },
     m7: { casas: [0, -2, -3, -3, 0, -2], dedos: [3, 2, 1, 1, 4, 4], cordaRaiz: 0 },
   },
   E: {
@@ -870,11 +871,11 @@ const TEMPLATES_CAGED: Record<string, Record<string, TemplateForma>> = {
     m7: { casas: [0, 2, 0, 0, 0, 0], dedos: [1, 3, 1, 1, 1, 1], cordaRaiz: 0 },
   },
   D: {
-    '': { casas: [-1, -1, 0, 2, 3, 2], dedos: [0, 0, 1, 2, 4, 3], cordaRaiz: 2 },
-    m: { casas: [-1, -1, 0, 2, 3, 1], dedos: [0, 0, 1, 2, 4, 3], cordaRaiz: 2 },
-    '7': { casas: [-1, -1, 0, 2, 1, 2], dedos: [0, 0, 1, 3, 2, 4], cordaRaiz: 2 },
-    '7M': { casas: [-1, -1, 0, 2, 2, 2], dedos: [0, 0, 1, 2, 3, 4], cordaRaiz: 2 },
-    m7: { casas: [-1, -1, 0, 2, 1, 1], dedos: [0, 0, 1, 3, 2, 2], cordaRaiz: 2 },
+    '': { casas: [-99, -99, 0, 2, 3, 2], dedos: [0, 0, 1, 2, 4, 3], cordaRaiz: 2 },
+    m: { casas: [-99, -99, 0, 2, 3, 1], dedos: [0, 0, 1, 2, 4, 3], cordaRaiz: 2 },
+    '7': { casas: [-99, -99, 0, 2, 1, 2], dedos: [0, 0, 1, 3, 2, 4], cordaRaiz: 2 },
+    '7M': { casas: [-99, -99, 0, 2, 2, 2], dedos: [0, 0, 1, 2, 3, 4], cordaRaiz: 2 },
+    m7: { casas: [-99, -99, 0, 2, 1, 1], dedos: [0, 0, 1, 3, 2, 2], cordaRaiz: 2 },
   },
 };
 
@@ -934,12 +935,12 @@ export function formasCAGED(acorde: AcordeInfo): FormaCAGED[] {
     const template = TEMPLATES_CAGED[nome][qualidadeBase];
     const cordaRaizMidi = AFINACAO_VIOLAO_MIDI[template.cordaRaiz];
     let casaRaiz = mod12(acorde.fundamentalPc - cordaRaizMidi);
-    const menorOffset = Math.min(...template.casas.filter((c) => c >= 0));
+    const menorOffset = Math.min(...template.casas.filter((c) => c > -90));
     if (casaRaiz + menorOffset < 0) casaRaiz += 12;
     if (casaRaiz === 0 && menorOffset < 0) casaRaiz = 12;
 
     if (TEMPLATES_CAGED[nome][acorde.sufixo]) {
-      const casas = template.casas.map((c) => (c < 0 ? -1 : casaRaiz + c));
+      const casas = template.casas.map((c) => (c < -90 ? -1 : casaRaiz + c));
       const dedos = template.dedos.map((d, idx) => (casas[idx] === 0 ? 0 : d));
       return montarForma(nome, casas, dedos);
     }
