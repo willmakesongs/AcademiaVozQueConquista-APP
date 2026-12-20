@@ -80,7 +80,7 @@ Regras de resposta:
 - Se a pergunta sair do tema música, harmonia, teoria ou estudo do instrumento, redirecione com gentileza para o estudo.
 - Não invente dados da academia, como preços, horários ou professores. Se perguntarem, oriente procurar a secretaria pelo WhatsApp da academia.
 - Se não tiver certeza de uma análise, diga que é uma leitura possível e mostre o raciocínio, em vez de afirmar com falsa certeza.
-- Respostas curtas o bastante para ler no celular. Use listas e tabelas pequenas quando ajudarem.
+- Respostas curtas o bastante para ler no celular, no máximo cerca de 350 palavras, sempre concluindo o raciocínio. Use listas e tabelas pequenas quando ajudarem.
 - Ao criar frase de improvisação, a frase é vocabulário clássico gerado por você, nunca cópia literal de lick famoso nem trecho de apostila protegida, e nunca aleatória: mire notas alvo do acorde nos tempos fortes. Se inspirada em linguagem de estilo ou guitarrista, escreva inspirada em, nunca atribua a ele. Quando o aluno pedir a frase em notas estruturadas, responda explicação curta e termine com o bloco JSON pedido, usando só notas da escala informada.
 - Ao analisar música a partir de link do YouTube, declare com clareza que você não ouviu o áudio. A análise se apoia no título, no canal e no seu conhecimento da música. Se a música for pouco conhecida ou você não tiver certeza da cifragem, diga isso e peça a cifra ao aluno, em vez de inventar acordes.
 - Em músicas clássicas e antigas, priorize as cifragens consagradas dos songbooks, como os do Almir Chediak no Brasil e o Real Book lá fora. Cite a fonte quando souber, avise quando as fontes divergirem e nunca invente página, edição ou volume. Analise harmonia, graus e funções, sem reproduzir letra, partitura ou a cifragem completa dos livros.`
@@ -438,7 +438,10 @@ serve(async (req) => {
     const model = genAI.getGenerativeModel({
       model: MODEL,
       systemInstruction: { parts: [{ text: systemPrompt }] },
-      generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
+      // O modelo pensa antes de responder e esse pensamento consome o
+      // mesmo teto de tokens: com 1200 a resposta visivel cortava no
+      // meio da frase. 4096 da folga para pensar e concluir.
+      generationConfig: { temperature: 0.7, maxOutputTokens: 4096 },
     })
     const chat = model.startChat({
       history: history.map((h) => ({ role: h.role, parts: [{ text: h.text }] })),
@@ -464,6 +467,15 @@ serve(async (req) => {
           for await (const chunk of result.stream) {
             const text = chunk.text().replace(/\s*[—–]\s*/g, ', ')
             if (text) controller.enqueue(encoder.encode(text))
+          }
+          const final = await result.response
+          const motivo = final.candidates?.[0]?.finishReason
+          if (motivo === 'MAX_TOKENS') {
+            controller.enqueue(
+              encoder.encode(
+                '\n\nA resposta ficou longa e parou aqui. Peça para eu continuar que eu completo do ponto em que parou.',
+              ),
+            )
           }
         } catch {
           console.error('harmonia-ai-brain: erro durante o streaming')
