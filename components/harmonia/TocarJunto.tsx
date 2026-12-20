@@ -239,6 +239,7 @@ export default function TocarJunto() {
   const [detectandoBatidas, setDetectandoBatidas] = useState(false);
   const [sincroniaAudio, setSincroniaAudio] = useState<'auto' | 'fixo'>('auto');
   const [posAudioSeg, setPosAudioSeg] = useState(0);
+  const [duracaoAudioSeg, setDuracaoAudioSeg] = useState(0);
   const [tocandoAudio, setTocandoAudio] = useState(false);
   const [deslocamentoAudio, setDeslocamentoAudio] = useState(0);
   const audioLocalRef = useRef<HTMLAudioElement | null>(null);
@@ -1263,9 +1264,35 @@ export default function TocarJunto() {
             <>
               <audio ref={audioLocalRef} src={audioLocalUrl} preload="auto"
                 onTimeUpdate={(e) => setPosAudioSeg(e.currentTarget.currentTime)}
+                onLoadedMetadata={(e) => setDuracaoAudioSeg(e.currentTarget.duration || 0)}
                 onPlay={() => setTocandoAudio(true)}
                 onPause={() => setTocandoAudio(false)}
                 onEnded={() => setTocandoAudio(false)} />
+
+              <div className="flex items-center gap-2">
+                <span className="w-10 text-right text-xs text-gray-400">{formatarTempo(posAudioSeg)}</span>
+                <input type="range" min={0} max={Math.max(1, duracaoAudioSeg || mapaBatidas?.duracaoSeg || 1)} step={0.1}
+                  value={Math.min(posAudioSeg, duracaoAudioSeg || mapaBatidas?.duracaoSeg || posAudioSeg)}
+                  className="min-w-0 flex-1 accent-[#FF00BC]" aria-label="Avançar ou voltar a música"
+                  onChange={(e) => {
+                    const destino = Number(e.target.value);
+                    if (audioLocalRef.current) audioLocalRef.current.currentTime = destino;
+                    setPosAudioSeg(destino);
+                  }} />
+                <span className="w-10 text-xs text-gray-400">{formatarTempo(duracaoAudioSeg || mapaBatidas?.duracaoSeg || 0)}</span>
+              </div>
+              <div className="flex justify-center gap-2">
+                {[-10, -5, 5, 10].map((d) => (
+                  <button key={d} className={`${botao} bg-white/10 text-white`}
+                    onClick={() => {
+                      const destino = Math.max(0, Math.min(duracaoAudioSeg || posAudioSeg, posAudioSeg + d));
+                      if (audioLocalRef.current) audioLocalRef.current.currentTime = destino;
+                      setPosAudioSeg(destino);
+                    }}>
+                    {d > 0 ? `+${d}s` : `${d}s`}
+                  </button>
+                ))}
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button onClick={tocarAudioLocal} className="flex-1 rounded-2xl bg-brand-gradient px-4 py-3.5 text-base font-bold text-white shadow-lg">
                   {tocandoAudio ? 'Pausar áudio e compassos' : 'Tocar com o áudio'}
