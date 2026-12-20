@@ -39,7 +39,7 @@ export const HarmoniaScreen: React.FC<HarmoniaScreenProps> = ({
   return (
     <div className="min-h-screen bg-[#101622] flex flex-col">
       {/* Cabecalho com a logo oficial em evidencia e o slogan da area */}
-      <header className="pt-8 px-5 pb-4 bg-[#101622]/95 backdrop-blur-sm z-20 border-b border-white/5 sticky top-0">
+      <header className={`${tab === 'tocar' ? 'pt-4 pb-3' : 'pt-8 pb-4'} px-5 bg-[#101622]/95 backdrop-blur-sm z-20 border-b border-white/5 sticky top-0`}>
         <div className="flex items-center gap-3">
           {onBack && (
             <button
@@ -53,26 +53,26 @@ export const HarmoniaScreen: React.FC<HarmoniaScreenProps> = ({
           <img
             src="/logo-vqc-simbolo.svg"
             alt="Logo Academia Voz que Conquista"
-            className="w-14 h-14 object-contain shrink-0"
+            className={`${tab === 'tocar' ? 'w-10 h-10' : 'w-14 h-14'} object-contain shrink-0`}
           />
           <div className="min-w-0">
             <h1 className="text-lg font-bold text-white leading-tight">
               Assistente de Harmonia
             </h1>
-            <p className="text-[15px] font-semibold leading-tight">
+            {tab !== 'tocar' && (<p className="text-[15px] font-semibold leading-tight">
               <span className="text-[#0081FF]">Entenda.</span>{' '}
               <span className="text-[#6F4CE7]">Toque.</span>{' '}
               <span className="text-[#FF00BC]">Conquiste.</span>
-            </p>
-            <p className="text-[11px] text-gray-400">
+            </p>)}
+            {tab !== 'tocar' && (<p className="text-[11px] text-gray-400">
               Academia Voz que Conquista
-            </p>
+            </p>)}
           </div>
         </div>
 
         {/* Navegacao principal em largura total, aba ativa no degrade */}
         <nav
-          className="mt-4 flex w-full bg-[#1A202C] border border-white/10 rounded-2xl p-1 gap-1"
+          className={`${tab === 'tocar' ? 'mt-3' : 'mt-4'} flex w-full bg-[#1A202C] border border-white/10 rounded-2xl p-1 gap-1`}
           aria-label="Assistente de Harmonia"
         >
           <button
@@ -139,11 +139,12 @@ export const HarmoniaScreen: React.FC<HarmoniaScreenProps> = ({
           Desenvolvido por Will (Wilson Claudiano)
         </p>
         <p className="text-[12px] text-gray-400">
-          Versão 1.16 · Atualizado em 19 de dezembro de 2026
+          Versão 1.22 · Atualizado em 19 de dezembro de 2026
         </p>
         <p className="text-[11px] leading-relaxed text-gray-500 max-w-md">
-          Amostras de piano: Salamander Grand Piano (Yamaha C5), licença
-          CC BY 3.0. Amostras de violão de nylon: FluidR3 GM.
+          Amostras de piano: Salamander Grand Piano (Yamaha C5), CC BY 3.0.
+          Violão de aço do Tocar junto: Meta Steel Guitar, CC0, com reserva
+          FluidR3 GM, CC BY 3.0.
         </p>
       </footer>
     </div>
