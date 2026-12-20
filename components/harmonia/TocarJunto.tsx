@@ -227,7 +227,7 @@ export default function TocarJunto() {
   const [ouvindoPadrao, setOuvindoPadrao] = useState(false);
   // Interface limpa: so o play e os compassos abertos. O resto vive em
   // menus fechados, um de cada vez, para o aluno nao se perder rolando.
-  const [secaoAberta, setSecaoAberta] = useState<'musicas' | 'batida' | 'acordes' | 'ajustes' | 'editar' | null>(null);
+  const [secaoAberta, setSecaoAberta] = useState<'musicas' | 'batida' | 'acordes' | 'ajustes' | 'editar' | null>('musicas');
   const audicaoPadraoRef = useRef(0);
   const [edicaoTexto, setEdicaoTexto] = useState('');
 
@@ -1040,6 +1040,130 @@ export default function TocarJunto() {
         </p>
       </div>
 
+      <div className="space-y-2">
+        {cabecalhoSecao('musicas', 'Repertório', 'Escolher uma música, buscar ou adicionar nova')}
+        {secaoAberta === 'musicas' && (
+          <div className="space-y-3">
+      {/* Biblioteca calibrada compartilhada da academia */}
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
+        <p className="text-sm font-semibold text-white">Biblioteca da academia</p>
+        <p className="text-xs text-gray-400">
+          Músicas calibradas pelo professor, prontas para tocar com a sincronia certa.
+          {bibliotecaCompartilhada
+            ? ' Biblioteca compartilhada ativa para todos os alunos.'
+            : ' Por enquanto em modo local de demonstração: a biblioteca compartilhada entra para todos os alunos quando a tabela for aplicada no banco.'}
+        </p>
+        <input value={buscaBiblioteca} onChange={(e) => setBuscaBiblioteca(e.target.value)}
+          placeholder="Buscar música na biblioteca" className={`${campo} w-full`} aria-label="Buscar música na biblioteca" />
+        <div className="space-y-1.5">
+          {bibliotecaFiltrada.map((b) => (
+            <button key={b.id} onClick={() => abrirDaBiblioteca(b)}
+              className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2.5 text-left transition hover:bg-white/10">
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold text-white">
+                  {b.titulo}{b.artista ? `, ${b.artista}` : ''}
+                </span>
+                <span className="block text-xs text-gray-400">
+                  {b.modoRepeticao === 'ciclo' ? 'Repetir o ciclo' : 'Música completa'} · {b.bpm} BPM
+                  {b.capo > 0 ? ` · capo casa ${b.capo}` : ''}
+                  {b.calibradoPorNome ? ` · calibrada por ${b.calibradoPorNome}` : ''}
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full bg-brand-gradient px-3 py-1 text-xs font-bold text-white">Tocar</span>
+            </button>
+          ))}
+          {bibliotecaFiltrada.length === 0 && (
+            <p className="text-xs text-gray-400">Nenhuma música encontrada com essa busca.</p>
+          )}
+        </div>
+        {papelBiblioteca?.podePublicar ? (
+          <button onClick={publicarBiblioteca} disabled={publicando}
+            className={`${botao} w-full whitespace-normal bg-brand-gradient py-2.5 leading-snug text-white disabled:opacity-50`}>
+            {publicando ? 'Publicando…' : musica.bibliotecaId
+              ? 'Atualizar esta música na biblioteca'
+              : 'Publicar esta música calibrada na biblioteca'}
+          </button>
+        ) : (
+          <p className="text-xs text-gray-500">
+            Quem publica e atualiza a biblioteca é o professor. Você abre a música e toca, já calibrada.
+          </p>
+        )}
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
+        <label className="text-sm font-semibold text-white" htmlFor="busca-youtube-tocar">Adicionar nova música: buscar no YouTube</label>
+        <div className="flex gap-2">
+          <input id="busca-youtube-tocar" value={buscaYoutube} onChange={(e) => setBuscaYoutube(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void buscarNoYoutube(); }}
+            placeholder="Nome da música ou do artista" className={`${campo} min-w-0 flex-1`} aria-label="Buscar música no YouTube" />
+          <button onClick={() => void buscarNoYoutube()} disabled={buscandoYoutube || gerando}
+            className={`${botao} shrink-0 bg-brand-gradient text-white disabled:opacity-50`}>
+            {buscandoYoutube ? 'Buscando…' : 'Buscar'}
+          </button>
+        </div>
+        {erroBuscaYoutube && <p className="text-xs leading-relaxed text-amber-200/90">{erroBuscaYoutube}</p>}
+        {resultadosYoutube.length > 0 && (
+          <div className="space-y-1.5">
+            {resultadosYoutube.map((r) => (
+              <button key={r.videoId} onClick={() => usarResultadoYoutube(r)} disabled={gerando}
+                className="flex w-full items-center gap-3 rounded-xl bg-white/5 px-2.5 py-2 text-left transition hover:bg-white/10 disabled:opacity-50">
+                {r.miniatura
+                  ? <img src={r.miniatura} alt="" className="h-12 w-20 shrink-0 rounded-lg object-cover" loading="lazy" />
+                  : <span className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-white/10 text-lg text-white">▶</span>}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold leading-snug text-white">{r.titulo}</span>
+                  <span className="block truncate text-xs text-gray-400">{r.canal}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-brand-gradient px-3 py-1 text-xs font-bold text-white">Usar</span>
+              </button>
+            ))}
+            <p className="text-xs text-gray-400">Toque numa música para gerar a cifra e tocar junto com o vídeo.</p>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
+        <label className="text-sm font-semibold text-white" htmlFor="link-youtube-tocar">Ou cole o link do YouTube da nova música</label>
+        <div className="flex gap-2">
+          <input id="link-youtube-tocar" value={linkYoutube} onChange={(e) => setLinkYoutube(e.target.value)}
+            placeholder="Cole o link da música" className={`${campo} min-w-0 flex-1`} inputMode="url" />
+          <button onClick={() => void gerarRascunho()} disabled={gerando} className={`${botao} shrink-0 bg-brand-gradient text-white disabled:opacity-50`}>
+            {gerando ? 'Gerando…' : 'Gerar cifra'}
+          </button>
+        </div>
+        <label className={`${botao} block cursor-pointer bg-white/10 text-center text-white ${gerando ? 'pointer-events-none opacity-50' : ''}`}>
+          {gerando ? 'Analisando…' : 'Analisar áudio da música (MP3, M4A…)'}
+          <input type="file" accept="audio/*" className="hidden" disabled={gerando}
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void analisarArquivoAudio(f); }} />
+        </label>
+        <p className="text-xs leading-relaxed text-amber-200/90">
+          Pelo link, o assistente não ouve o áudio do YouTube, porque o YouTube não entrega esse áudio ao app. Para análise de verdade, envie o arquivo de áudio da música aqui em cima. Pelo link, A cifra é um rascunho pelo conhecimento da música e por songbooks consagrados, quando conhecidos. O professor confere e corrige, e a sincronização inicial é estimada até calibrar o tempo 1 uma vez.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={musica.titulo} onChange={(e) => setMusica((m) => ({ ...m, titulo: e.target.value }))}
+          className={`${campo} min-w-[180px] flex-1 font-semibold`} aria-label="Nome da música" />
+        <button onClick={salvarMusica} className={`${botao} bg-brand-gradient text-white`}>Salvar música</button>
+        <button onClick={novaMusica} className={`${botao} bg-white/10 text-white`}>Nova</button>
+        {salvas.length > 0 && (
+          <select value="" onChange={(e) => abrirSalva(e.target.value)} className={campo} aria-label="Abrir música salva">
+            <option value="">Abrir salva…</option>
+            {salvas.map((s) => <option key={s.id} value={s.id}>{s.titulo}</option>)}
+          </select>
+        )}
+      </div>
+      {(musica.tom || musica.fonte) && (
+        <p className="text-xs text-gray-400">
+          {musica.tom ? `Tom estimado: ${musica.tom}. ` : ''}
+          {musica.fonte ? `Fonte do rascunho: ${musica.fonte}.` : ''}
+        </p>
+      )}
+          </div>
+        )}
+
+      </div>
+
       <div className="flex w-full gap-1 rounded-2xl border border-white/10 bg-[#1A202C] p-1" role="tablist" aria-label="Modo do Tocar junto">
         <button onClick={() => { setModo('app'); }} aria-pressed={modo === 'app'}
           className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modo === 'app' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
@@ -1213,127 +1337,25 @@ export default function TocarJunto() {
       </div>
 
       <div className="space-y-2">
-        {cabecalhoSecao('musicas', 'Músicas', 'Biblioteca da academia e salvar')}
-        {secaoAberta === 'musicas' && (
-          <div className="space-y-3">
-      {/* Biblioteca calibrada compartilhada da academia */}
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
-        <p className="text-sm font-semibold text-white">Biblioteca da academia</p>
-        <p className="text-xs text-gray-400">
-          Músicas calibradas pelo professor, prontas para tocar com a sincronia certa.
-          {bibliotecaCompartilhada
-            ? ' Biblioteca compartilhada ativa para todos os alunos.'
-            : ' Por enquanto em modo local de demonstração: a biblioteca compartilhada entra para todos os alunos quando a tabela for aplicada no banco.'}
-        </p>
-        <input value={buscaBiblioteca} onChange={(e) => setBuscaBiblioteca(e.target.value)}
-          placeholder="Buscar música na biblioteca" className={`${campo} w-full`} aria-label="Buscar música na biblioteca" />
-        <div className="space-y-1.5">
-          {bibliotecaFiltrada.map((b) => (
-            <button key={b.id} onClick={() => abrirDaBiblioteca(b)}
-              className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2.5 text-left transition hover:bg-white/10">
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-semibold text-white">
-                  {b.titulo}{b.artista ? `, ${b.artista}` : ''}
-                </span>
-                <span className="block text-xs text-gray-400">
-                  {b.modoRepeticao === 'ciclo' ? 'Repetir o ciclo' : 'Música completa'} · {b.bpm} BPM
-                  {b.capo > 0 ? ` · capo casa ${b.capo}` : ''}
-                  {b.calibradoPorNome ? ` · calibrada por ${b.calibradoPorNome}` : ''}
-                </span>
-              </span>
-              <span className="shrink-0 rounded-full bg-brand-gradient px-3 py-1 text-xs font-bold text-white">Tocar</span>
-            </button>
+        <p className="text-base font-bold text-white">Acordes</p>
+        <div className="grid grid-cols-2 gap-3">
+          {[{ titulo: 'Acorde atual', cifra: cifraAtual, forma: formaAtual, info: infoAtual },
+            { titulo: 'Próximo acorde', cifra: cifraProxima, forma: formaProxima, info: infoProxima }].map((d) => (
+            <div key={d.titulo} className="rounded-2xl border border-white/10 bg-white/5 p-3 text-center">
+              <p className="text-xs uppercase tracking-wide text-gray-400">{d.titulo}</p>
+              <p className="text-2xl font-black text-white">{d.cifra || '—'}</p>
+              {musica.capo > 0 && d.cifra && <p className="text-[11px] text-gray-400">forma de {d.forma}, capo {musica.capo}</p>}
+              {d.info && instrumento === 'violao' && <MiniDiagrama acorde={parseAcorde(d.forma) ?? d.info} capo={musica.capo} />}
+              {d.info && instrumento === 'piano' && (
+                <TecladoPiano notasTocadas={midisDoAcorde(d.info).map((midi) => ({ midi }))} comZoom={false} altura={96} oitavas={2} />
+              )}
+            </div>
           ))}
-          {bibliotecaFiltrada.length === 0 && (
-            <p className="text-xs text-gray-400">Nenhuma música encontrada com essa busca.</p>
-          )}
         </div>
-        {papelBiblioteca?.podePublicar ? (
-          <button onClick={publicarBiblioteca} disabled={publicando}
-            className={`${botao} w-full whitespace-normal bg-brand-gradient py-2.5 leading-snug text-white disabled:opacity-50`}>
-            {publicando ? 'Publicando…' : musica.bibliotecaId
-              ? 'Atualizar esta música na biblioteca'
-              : 'Publicar esta música calibrada na biblioteca'}
-          </button>
-        ) : (
-          <p className="text-xs text-gray-500">
-            Quem publica e atualiza a biblioteca é o professor. Você abre a música e toca, já calibrada.
-          </p>
-        )}
+
       </div>
 
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
-        <label className="text-sm font-semibold text-white" htmlFor="busca-youtube-tocar">Buscar música no YouTube</label>
-        <div className="flex gap-2">
-          <input id="busca-youtube-tocar" value={buscaYoutube} onChange={(e) => setBuscaYoutube(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') void buscarNoYoutube(); }}
-            placeholder="Nome da música ou do artista" className={`${campo} min-w-0 flex-1`} aria-label="Buscar música no YouTube" />
-          <button onClick={() => void buscarNoYoutube()} disabled={buscandoYoutube || gerando}
-            className={`${botao} shrink-0 bg-brand-gradient text-white disabled:opacity-50`}>
-            {buscandoYoutube ? 'Buscando…' : 'Buscar'}
-          </button>
-        </div>
-        {erroBuscaYoutube && <p className="text-xs leading-relaxed text-amber-200/90">{erroBuscaYoutube}</p>}
-        {resultadosYoutube.length > 0 && (
-          <div className="space-y-1.5">
-            {resultadosYoutube.map((r) => (
-              <button key={r.videoId} onClick={() => usarResultadoYoutube(r)} disabled={gerando}
-                className="flex w-full items-center gap-3 rounded-xl bg-white/5 px-2.5 py-2 text-left transition hover:bg-white/10 disabled:opacity-50">
-                {r.miniatura
-                  ? <img src={r.miniatura} alt="" className="h-12 w-20 shrink-0 rounded-lg object-cover" loading="lazy" />
-                  : <span className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-white/10 text-lg text-white">▶</span>}
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold leading-snug text-white">{r.titulo}</span>
-                  <span className="block truncate text-xs text-gray-400">{r.canal}</span>
-                </span>
-                <span className="shrink-0 rounded-full bg-brand-gradient px-3 py-1 text-xs font-bold text-white">Usar</span>
-              </button>
-            ))}
-            <p className="text-xs text-gray-400">Toque numa música para gerar a cifra e tocar junto com o vídeo.</p>
-          </div>
-        )}
-      </div>
-
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
-        <label className="text-sm font-semibold text-white" htmlFor="link-youtube-tocar">Ou cole o link do YouTube</label>
-        <div className="flex gap-2">
-          <input id="link-youtube-tocar" value={linkYoutube} onChange={(e) => setLinkYoutube(e.target.value)}
-            placeholder="Cole o link da música" className={`${campo} min-w-0 flex-1`} inputMode="url" />
-          <button onClick={() => void gerarRascunho()} disabled={gerando} className={`${botao} shrink-0 bg-brand-gradient text-white disabled:opacity-50`}>
-            {gerando ? 'Gerando…' : 'Gerar cifra'}
-          </button>
-        </div>
-        <label className={`${botao} block cursor-pointer bg-white/10 text-center text-white ${gerando ? 'pointer-events-none opacity-50' : ''}`}>
-          {gerando ? 'Analisando…' : 'Analisar áudio da música (MP3, M4A…)'}
-          <input type="file" accept="audio/*" className="hidden" disabled={gerando}
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void analisarArquivoAudio(f); }} />
-        </label>
-        <p className="text-xs leading-relaxed text-amber-200/90">
-          Pelo link, o assistente não ouve o áudio do YouTube, porque o YouTube não entrega esse áudio ao app. Para análise de verdade, envie o arquivo de áudio da música aqui em cima. Pelo link, A cifra é um rascunho pelo conhecimento da música e por songbooks consagrados, quando conhecidos. O professor confere e corrige, e a sincronização inicial é estimada até calibrar o tempo 1 uma vez.
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <input value={musica.titulo} onChange={(e) => setMusica((m) => ({ ...m, titulo: e.target.value }))}
-          className={`${campo} min-w-[180px] flex-1 font-semibold`} aria-label="Nome da música" />
-        <button onClick={salvarMusica} className={`${botao} bg-brand-gradient text-white`}>Salvar música</button>
-        <button onClick={novaMusica} className={`${botao} bg-white/10 text-white`}>Nova</button>
-        {salvas.length > 0 && (
-          <select value="" onChange={(e) => abrirSalva(e.target.value)} className={campo} aria-label="Abrir música salva">
-            <option value="">Abrir salva…</option>
-            {salvas.map((s) => <option key={s.id} value={s.id}>{s.titulo}</option>)}
-          </select>
-        )}
-      </div>
-      {(musica.tom || musica.fonte) && (
-        <p className="text-xs text-gray-400">
-          {musica.tom ? `Tom estimado: ${musica.tom}. ` : ''}
-          {musica.fonte ? `Fonte do rascunho: ${musica.fonte}.` : ''}
-        </p>
-      )}
-          </div>
-        )}
-
+      <div className="space-y-2">
         {cabecalhoSecao('batida', 'Batida (strumming)', 'Trocar o padrão e ouvir a levada')}
         {secaoAberta === 'batida' && (
         <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
@@ -1371,23 +1393,74 @@ export default function TocarJunto() {
         </div>
         )}
 
-        {cabecalhoSecao('acordes', 'Acordes', 'Desenho do acorde atual e do próximo')}
-        {secaoAberta === 'acordes' && (
-        <div className="grid grid-cols-2 gap-3">
-          {[{ titulo: 'Acorde atual', cifra: cifraAtual, forma: formaAtual, info: infoAtual },
-            { titulo: 'Próximo acorde', cifra: cifraProxima, forma: formaProxima, info: infoProxima }].map((d) => (
-            <div key={d.titulo} className="rounded-2xl border border-white/10 bg-white/5 p-3 text-center">
-              <p className="text-xs uppercase tracking-wide text-gray-400">{d.titulo}</p>
-              <p className="text-2xl font-black text-white">{d.cifra || '—'}</p>
-              {musica.capo > 0 && d.cifra && <p className="text-[11px] text-gray-400">forma de {d.forma}, capo {musica.capo}</p>}
-              {d.info && instrumento === 'violao' && <MiniDiagrama acorde={parseAcorde(d.forma) ?? d.info} capo={musica.capo} />}
-              {d.info && instrumento === 'piano' && (
-                <TecladoPiano notasTocadas={midisDoAcorde(d.info).map((midi) => ({ midi }))} comZoom={false} altura={96} oitavas={2} />
-              )}
-            </div>
-          ))}
-        </div>        )}
+        {cabecalhoSecao('editar', 'Editar a música', 'Partes, refrão e acordes de cada compasso')}
+        {secaoAberta === 'editar' && (
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-3">
+        <p className="text-sm font-semibold text-white">Editor da progressão</p>
+        <div className="flex flex-wrap gap-2">
+          <input value={progressaoTexto} onChange={(e) => setProgressaoTexto(e.target.value)}
+            placeholder="Digite a progressão, ex.: Am C D F" className={`${campo} flex-1 min-w-[200px]`} />
+          <select value={parteAlvoId} onChange={(e) => setParteAlvoId(e.target.value)} className={campo} aria-label="Parte que recebe a progressão">
+            {musica.partes.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+          </select>
+          <button onClick={aplicarProgressao} className={`${botao} bg-brand-gradient text-white`}>Aplicar</button>
+        </div>
 
+        {musica.partes.map((parte, parteIdx) => (
+          <div key={parte.id} className="rounded-xl border border-white/10 bg-black/20 p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input value={parte.nome} aria-label="Nome da parte" className={`${campo} w-36 font-semibold`}
+                onChange={(e) => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id === parte.id ? { ...p, nome: e.target.value } : p) }))} />
+              <button className={`${botao} bg-white/10 text-gray-200`} disabled={parteIdx === 0}
+                onClick={() => atualizar((m) => { const ps = [...m.partes]; [ps[parteIdx - 1], ps[parteIdx]] = [ps[parteIdx], ps[parteIdx - 1]]; return { ...m, partes: ps }; })}>↑ Parte</button>
+              <button className={`${botao} bg-white/10 text-gray-200`} disabled={parteIdx === musica.partes.length - 1}
+                onClick={() => atualizar((m) => { const ps = [...m.partes]; [ps[parteIdx + 1], ps[parteIdx]] = [ps[parteIdx], ps[parteIdx + 1]]; return { ...m, partes: ps }; })}>↓ Parte</button>
+              <button className={`${botao} bg-white/10 text-gray-200`}
+                onClick={() => atualizar((m) => ({ ...m, partes: [...m.partes.slice(0, parteIdx + 1), { id: novoId(), nome: `${parte.nome} (cópia)`, compassos: parte.compassos.map((c) => ({ ...c, id: novoId() })) }, ...m.partes.slice(parteIdx + 1)] }))}>Duplicar parte</button>
+              <button className={`${botao} bg-white/10 text-brand-pink`} disabled={musica.partes.length === 1}
+                onClick={() => atualizar((m) => ({ ...m, partes: m.partes.filter((p) => p.id !== parte.id) }))}>Excluir parte</button>
+              <span className="flex items-center gap-1.5 text-sm text-gray-200">
+                Repetições
+                <button aria-label={`Diminuir repetições de ${parte.nome}`} className={`${botao} bg-white/10 px-2 text-white`}
+                  onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id === parte.id ? { ...p, repeticoes: Math.max(1, (p.repeticoes ?? 1) - 1) } : p) }))}>−</button>
+                <strong className="min-w-6 text-center text-white">{parte.repeticoes ?? 1}x</strong>
+                <button aria-label={`Aumentar repetições de ${parte.nome}`} className={`${botao} bg-white/10 px-2 text-white`}
+                  onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id === parte.id ? { ...p, repeticoes: Math.min(16, (p.repeticoes ?? 1) + 1) } : p) }))}>+</button>
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {parte.compassos.map((c, compIdx) => (
+                <div key={c.id} className="rounded-xl border border-white/10 bg-white/5 p-2">
+                  <input value={c.acorde} aria-label={`Acorde ${compIdx + 1} de ${parte.nome}`} className={`${campo} w-20 text-center font-bold`}
+                    onChange={(e) => editarCompasso(parte.id, c.id, { acorde: e.target.value })} />
+                  <div className="mt-1.5 flex items-center justify-center gap-1 text-[11px] text-gray-300">
+                    <button aria-label="Diminuir duração" onClick={() => editarCompasso(parte.id, c.id, { tempos: Math.max(1, c.tempos - 1) })}>−</button>
+                    <span>{c.tempos} tempos</span>
+                    <button aria-label="Aumentar duração" onClick={() => editarCompasso(parte.id, c.id, { tempos: Math.min(12, c.tempos + 1) })}>+</button>
+                  </div>
+                  <div className="mt-1 flex justify-center gap-1 text-[11px]">
+                    <button className="rounded bg-white/10 px-1.5 py-0.5 text-gray-200" disabled={compIdx === 0} aria-label="Mover acorde para trás"
+                      onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => { if (p.id !== parte.id) return p; const cs = [...p.compassos]; [cs[compIdx - 1], cs[compIdx]] = [cs[compIdx], cs[compIdx - 1]]; return { ...p, compassos: cs }; }) }))}>←</button>
+                    <button className="rounded bg-white/10 px-1.5 py-0.5 text-gray-200" disabled={compIdx === parte.compassos.length - 1} aria-label="Mover acorde para frente"
+                      onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => { if (p.id !== parte.id) return p; const cs = [...p.compassos]; [cs[compIdx + 1], cs[compIdx]] = [cs[compIdx], cs[compIdx + 1]]; return { ...p, compassos: cs }; }) }))}>→</button>
+                    <button className="rounded bg-white/10 px-1.5 py-0.5 text-gray-200" aria-label="Duplicar acorde"
+                      onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id !== parte.id ? p : { ...p, compassos: [...p.compassos.slice(0, compIdx + 1), { ...c, id: novoId() }, ...p.compassos.slice(compIdx + 1)] }) }))}>⧉</button>
+                    <button className="rounded bg-white/10 px-1.5 py-0.5 text-brand-pink" aria-label="Excluir acorde" disabled={parte.compassos.length === 1}
+                      onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id !== parte.id ? p : { ...p, compassos: p.compassos.filter((x) => x.id !== c.id) }) }))}>×</button>
+                  </div>
+                </div>
+              ))}
+              <button className="rounded-xl border border-dashed border-white/25 px-3 py-2 text-sm font-semibold text-gray-200"
+                onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id !== parte.id ? p : { ...p, compassos: [...p.compassos, comp(p.compassos[p.compassos.length - 1]?.acorde ?? 'C', m.formula)] }) }))}>
+                + Acorde
+              </button>
+            </div>
+          </div>
+        ))}
+        <button className={`${botao} bg-white/10 text-white`}
+          onClick={() => atualizar((m) => ({ ...m, partes: [...m.partes, { id: novoId(), nome: `Parte ${m.partes.length + 1}`, compassos: [comp('C', m.formula)] }] }))}>
+          + Nova parte
+        </button>
         {cabecalhoSecao('ajustes', 'Ajustes', 'Velocidade, tom, volume e sincronização')}
         {secaoAberta === 'ajustes' && (
           <div className="space-y-3">
@@ -1552,74 +1625,6 @@ export default function TocarJunto() {
           </div>
         )}
 
-        {cabecalhoSecao('editar', 'Editar a música', 'Partes, refrão e acordes de cada compasso')}
-        {secaoAberta === 'editar' && (
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-3">
-        <p className="text-sm font-semibold text-white">Editor da progressão</p>
-        <div className="flex flex-wrap gap-2">
-          <input value={progressaoTexto} onChange={(e) => setProgressaoTexto(e.target.value)}
-            placeholder="Digite a progressão, ex.: Am C D F" className={`${campo} flex-1 min-w-[200px]`} />
-          <select value={parteAlvoId} onChange={(e) => setParteAlvoId(e.target.value)} className={campo} aria-label="Parte que recebe a progressão">
-            {musica.partes.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-          </select>
-          <button onClick={aplicarProgressao} className={`${botao} bg-brand-gradient text-white`}>Aplicar</button>
-        </div>
-
-        {musica.partes.map((parte, parteIdx) => (
-          <div key={parte.id} className="rounded-xl border border-white/10 bg-black/20 p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <input value={parte.nome} aria-label="Nome da parte" className={`${campo} w-36 font-semibold`}
-                onChange={(e) => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id === parte.id ? { ...p, nome: e.target.value } : p) }))} />
-              <button className={`${botao} bg-white/10 text-gray-200`} disabled={parteIdx === 0}
-                onClick={() => atualizar((m) => { const ps = [...m.partes]; [ps[parteIdx - 1], ps[parteIdx]] = [ps[parteIdx], ps[parteIdx - 1]]; return { ...m, partes: ps }; })}>↑ Parte</button>
-              <button className={`${botao} bg-white/10 text-gray-200`} disabled={parteIdx === musica.partes.length - 1}
-                onClick={() => atualizar((m) => { const ps = [...m.partes]; [ps[parteIdx + 1], ps[parteIdx]] = [ps[parteIdx], ps[parteIdx + 1]]; return { ...m, partes: ps }; })}>↓ Parte</button>
-              <button className={`${botao} bg-white/10 text-gray-200`}
-                onClick={() => atualizar((m) => ({ ...m, partes: [...m.partes.slice(0, parteIdx + 1), { id: novoId(), nome: `${parte.nome} (cópia)`, compassos: parte.compassos.map((c) => ({ ...c, id: novoId() })) }, ...m.partes.slice(parteIdx + 1)] }))}>Duplicar parte</button>
-              <button className={`${botao} bg-white/10 text-brand-pink`} disabled={musica.partes.length === 1}
-                onClick={() => atualizar((m) => ({ ...m, partes: m.partes.filter((p) => p.id !== parte.id) }))}>Excluir parte</button>
-              <span className="flex items-center gap-1.5 text-sm text-gray-200">
-                Repetições
-                <button aria-label={`Diminuir repetições de ${parte.nome}`} className={`${botao} bg-white/10 px-2 text-white`}
-                  onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id === parte.id ? { ...p, repeticoes: Math.max(1, (p.repeticoes ?? 1) - 1) } : p) }))}>−</button>
-                <strong className="min-w-6 text-center text-white">{parte.repeticoes ?? 1}x</strong>
-                <button aria-label={`Aumentar repetições de ${parte.nome}`} className={`${botao} bg-white/10 px-2 text-white`}
-                  onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id === parte.id ? { ...p, repeticoes: Math.min(16, (p.repeticoes ?? 1) + 1) } : p) }))}>+</button>
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {parte.compassos.map((c, compIdx) => (
-                <div key={c.id} className="rounded-xl border border-white/10 bg-white/5 p-2">
-                  <input value={c.acorde} aria-label={`Acorde ${compIdx + 1} de ${parte.nome}`} className={`${campo} w-20 text-center font-bold`}
-                    onChange={(e) => editarCompasso(parte.id, c.id, { acorde: e.target.value })} />
-                  <div className="mt-1.5 flex items-center justify-center gap-1 text-[11px] text-gray-300">
-                    <button aria-label="Diminuir duração" onClick={() => editarCompasso(parte.id, c.id, { tempos: Math.max(1, c.tempos - 1) })}>−</button>
-                    <span>{c.tempos} tempos</span>
-                    <button aria-label="Aumentar duração" onClick={() => editarCompasso(parte.id, c.id, { tempos: Math.min(12, c.tempos + 1) })}>+</button>
-                  </div>
-                  <div className="mt-1 flex justify-center gap-1 text-[11px]">
-                    <button className="rounded bg-white/10 px-1.5 py-0.5 text-gray-200" disabled={compIdx === 0} aria-label="Mover acorde para trás"
-                      onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => { if (p.id !== parte.id) return p; const cs = [...p.compassos]; [cs[compIdx - 1], cs[compIdx]] = [cs[compIdx], cs[compIdx - 1]]; return { ...p, compassos: cs }; }) }))}>←</button>
-                    <button className="rounded bg-white/10 px-1.5 py-0.5 text-gray-200" disabled={compIdx === parte.compassos.length - 1} aria-label="Mover acorde para frente"
-                      onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => { if (p.id !== parte.id) return p; const cs = [...p.compassos]; [cs[compIdx + 1], cs[compIdx]] = [cs[compIdx], cs[compIdx + 1]]; return { ...p, compassos: cs }; }) }))}>→</button>
-                    <button className="rounded bg-white/10 px-1.5 py-0.5 text-gray-200" aria-label="Duplicar acorde"
-                      onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id !== parte.id ? p : { ...p, compassos: [...p.compassos.slice(0, compIdx + 1), { ...c, id: novoId() }, ...p.compassos.slice(compIdx + 1)] }) }))}>⧉</button>
-                    <button className="rounded bg-white/10 px-1.5 py-0.5 text-brand-pink" aria-label="Excluir acorde" disabled={parte.compassos.length === 1}
-                      onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id !== parte.id ? p : { ...p, compassos: p.compassos.filter((x) => x.id !== c.id) }) }))}>×</button>
-                  </div>
-                </div>
-              ))}
-              <button className="rounded-xl border border-dashed border-white/25 px-3 py-2 text-sm font-semibold text-gray-200"
-                onClick={() => atualizar((m) => ({ ...m, partes: m.partes.map((p) => p.id !== parte.id ? p : { ...p, compassos: [...p.compassos, comp(p.compassos[p.compassos.length - 1]?.acorde ?? 'C', m.formula)] }) }))}>
-                + Acorde
-              </button>
-            </div>
-          </div>
-        ))}
-        <button className={`${botao} bg-white/10 text-white`}
-          onClick={() => atualizar((m) => ({ ...m, partes: [...m.partes, { id: novoId(), nome: `Parte ${m.partes.length + 1}`, compassos: [comp('C', m.formula)] }] }))}>
-          + Nova parte
-        </button>
       </div>        )}
       </div>
     </section>
