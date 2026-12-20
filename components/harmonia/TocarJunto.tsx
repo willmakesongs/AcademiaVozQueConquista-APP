@@ -227,7 +227,7 @@ export default function TocarJunto() {
   const [ouvindoPadrao, setOuvindoPadrao] = useState(false);
   // Interface limpa: so o play e os compassos abertos. O resto vive em
   // menus fechados, um de cada vez, para o aluno nao se perder rolando.
-  const [secaoAberta, setSecaoAberta] = useState<'musicas' | 'batida' | 'acordes' | 'ajustes' | 'editar' | null>('musicas');
+  const [secaoAberta, setSecaoAberta] = useState<'musicas' | 'batida' | 'acordes' | 'ajustes' | 'editar' | null>(null);
   const audicaoPadraoRef = useRef(0);
   const [edicaoTexto, setEdicaoTexto] = useState('');
 
@@ -1041,20 +1041,12 @@ export default function TocarJunto() {
       </div>
 
       <div className="space-y-2">
-        {cabecalhoSecao('musicas', 'Repertório', 'Escolher uma música, buscar ou adicionar nova')}
+        {cabecalhoSecao('musicas', 'Repertório', 'Escolher ou adicionar uma música')}
         {secaoAberta === 'musicas' && (
           <div className="space-y-3">
       {/* Biblioteca calibrada compartilhada da academia */}
       <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
         <p className="text-sm font-semibold text-white">Biblioteca da academia</p>
-        <p className="text-xs text-gray-400">
-          Músicas calibradas pelo professor, prontas para tocar com a sincronia certa.
-          {bibliotecaCompartilhada
-            ? ' Biblioteca compartilhada ativa para todos os alunos.'
-            : ' Por enquanto em modo local de demonstração: a biblioteca compartilhada entra para todos os alunos quando a tabela for aplicada no banco.'}
-        </p>
-        <input value={buscaBiblioteca} onChange={(e) => setBuscaBiblioteca(e.target.value)}
-          placeholder="Buscar música na biblioteca" className={`${campo} w-full`} aria-label="Buscar música na biblioteca" />
         <div className="space-y-1.5">
           {bibliotecaFiltrada.map((b) => (
             <button key={b.id} onClick={() => abrirDaBiblioteca(b)}
@@ -1078,27 +1070,23 @@ export default function TocarJunto() {
         </div>
         {papelBiblioteca?.podePublicar ? (
           <button onClick={publicarBiblioteca} disabled={publicando}
-            className={`${botao} w-full whitespace-normal bg-brand-gradient py-2.5 leading-snug text-white disabled:opacity-50`}>
+            className="w-full rounded-xl border border-brand-vibe/50 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
             {publicando ? 'Publicando…' : musica.bibliotecaId
               ? 'Atualizar esta música na biblioteca'
               : 'Publicar esta música calibrada na biblioteca'}
           </button>
-        ) : (
-          <p className="text-xs text-gray-500">
-            Quem publica e atualiza a biblioteca é o professor. Você abre a música e toca, já calibrada.
-          </p>
-        )}
+        ) : null}
       </div>
 
       <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
-        <label className="text-sm font-semibold text-white" htmlFor="busca-youtube-tocar">Adicionar nova música: buscar no YouTube</label>
+        <label className="text-sm font-semibold text-white" htmlFor="busca-youtube-tocar">Nova música</label>
         <div className="flex gap-2">
           <input id="busca-youtube-tocar" value={buscaYoutube} onChange={(e) => setBuscaYoutube(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void buscarNoYoutube(); }}
-            placeholder="Nome da música ou do artista" className={`${campo} min-w-0 flex-1`} aria-label="Buscar música no YouTube" />
+            placeholder="Buscar no YouTube ou colar o link" className={`${campo} min-w-0 flex-1`} aria-label="Buscar música no YouTube" />
           <button onClick={() => void buscarNoYoutube()} disabled={buscandoYoutube || gerando}
             className={`${botao} shrink-0 bg-brand-gradient text-white disabled:opacity-50`}>
-            {buscandoYoutube ? 'Buscando…' : 'Buscar'}
+            {buscandoYoutube || gerando ? '…' : 'Ir'}
           </button>
         </div>
         {erroBuscaYoutube && <p className="text-xs leading-relaxed text-amber-200/90">{erroBuscaYoutube}</p>}
@@ -1117,28 +1105,13 @@ export default function TocarJunto() {
                 <span className="shrink-0 rounded-full bg-brand-gradient px-3 py-1 text-xs font-bold text-white">Usar</span>
               </button>
             ))}
-            <p className="text-xs text-gray-400">Toque numa música para gerar a cifra e tocar junto com o vídeo.</p>
           </div>
         )}
-      </div>
-
-      <div className="rounded-2xl border border-white/10 bg-white/5 p-3 space-y-2">
-        <label className="text-sm font-semibold text-white" htmlFor="link-youtube-tocar">Ou cole o link do YouTube da nova música</label>
-        <div className="flex gap-2">
-          <input id="link-youtube-tocar" value={linkYoutube} onChange={(e) => setLinkYoutube(e.target.value)}
-            placeholder="Cole o link da música" className={`${campo} min-w-0 flex-1`} inputMode="url" />
-          <button onClick={() => void gerarRascunho()} disabled={gerando} className={`${botao} shrink-0 bg-brand-gradient text-white disabled:opacity-50`}>
-            {gerando ? 'Gerando…' : 'Gerar cifra'}
-          </button>
-        </div>
-        <label className={`${botao} block cursor-pointer bg-white/10 text-center text-white ${gerando ? 'pointer-events-none opacity-50' : ''}`}>
-          {gerando ? 'Analisando…' : 'Analisar áudio da música (MP3, M4A…)'}
+        <label className={`block cursor-pointer text-center text-xs font-semibold text-gray-300 underline ${gerando ? 'pointer-events-none opacity-50' : ''}`}>
+          {gerando ? 'Analisando…' : 'Ou enviar o áudio da música para análise'}
           <input type="file" accept="audio/*" className="hidden" disabled={gerando}
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void analisarArquivoAudio(f); }} />
         </label>
-        <p className="text-xs leading-relaxed text-amber-200/90">
-          Pelo link, o assistente não ouve o áudio do YouTube, porque o YouTube não entrega esse áudio ao app. Para análise de verdade, envie o arquivo de áudio da música aqui em cima. Pelo link, A cifra é um rascunho pelo conhecimento da música e por songbooks consagrados, quando conhecidos. O professor confere e corrige, e a sincronização inicial é estimada até calibrar o tempo 1 uma vez.
-        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
