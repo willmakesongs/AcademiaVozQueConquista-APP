@@ -1135,6 +1135,24 @@ export default function TocarJunto() {
           </div>
         )}
 
+
+        {/* Batida junto dos compassos: o aluno ve acorde e mao no mesmo lugar */}
+        <div aria-label="Batida da música">
+          <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, musica.batida.length)}, minmax(0, 1fr))` }}>
+            {musica.batida.map((b, i) => (
+              <div key={i} className="min-w-0 text-center">
+                <div className={`flex h-11 w-full items-center justify-center rounded-xl font-black transition ${b === 'fantasma' ? (musica.batida.length > 8 ? 'text-sm' : 'text-lg') : (musica.batida.length > 8 ? 'text-xl' : 'text-2xl')} ${tocando && i === subdivisaoAtual ? 'bg-brand-gradient text-white scale-110 shadow-lg' : b === 'fantasma' ? 'bg-white/10 text-amber-200' : 'bg-white/5 text-gray-200'}`}>
+                  {b === 'baixo' ? '↓' : b === 'cima' ? '↑' : b === 'fantasma' ? (i % 2 === 0 ? 'x↓' : 'x↑') : '·'}
+                </div>
+                <p className={`mt-0.5 text-[10px] font-bold ${tocando && i === subdivisaoAtual ? 'text-white' : 'text-gray-500'}`}>
+                  {i % 2 === 0 ? String(i / 2 + 1) : 'e'}
+                </p>
+              </div>
+            ))}
+          </div>
+          <p className="text-center text-[11px] text-gray-500">Batida: ↓ desce · ↑ sobe · x fantasma · · pausa</p>
+        </div>
+
         <div className="relative">
           <div
             ref={faixaRef}
@@ -1195,7 +1213,7 @@ export default function TocarJunto() {
       </div>
 
       <div className="space-y-2">
-        {cabecalhoSecao('musicas', 'Músicas', 'Biblioteca, busca no YouTube e salvar')}
+        {cabecalhoSecao('musicas', 'Músicas', 'Biblioteca da academia e salvar')}
         {secaoAberta === 'musicas' && (
           <div className="space-y-3">
       {/* Biblioteca calibrada compartilhada da academia */}
@@ -1316,7 +1334,7 @@ export default function TocarJunto() {
           </div>
         )}
 
-        {cabecalhoSecao('batida', 'Batida', 'Setinhas de descida, subida e fantasma')}
+        {cabecalhoSecao('batida', 'Batida (strumming)', 'Trocar o padrão e ouvir a levada')}
         {secaoAberta === 'batida' && (
         <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
