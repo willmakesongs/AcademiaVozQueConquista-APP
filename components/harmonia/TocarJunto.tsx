@@ -1434,6 +1434,8 @@ export default function TocarJunto() {
           onClick={() => atualizar((m) => ({ ...m, partes: [...m.partes, { id: novoId(), nome: `Parte ${m.partes.length + 1}`, compassos: [comp('C', m.formula)] }] }))}>
           + Nova parte
         </button>
+      </div>        )}
+
         {cabecalhoSecao('ajustes', 'Ajustes', 'Velocidade, tom, volume e sincronização')}
         {secaoAberta === 'ajustes' && (
           <div className="space-y-3">
@@ -1598,7 +1600,6 @@ export default function TocarJunto() {
           </div>
         )}
 
-      </div>        )}
       </div>
     </section>
 
