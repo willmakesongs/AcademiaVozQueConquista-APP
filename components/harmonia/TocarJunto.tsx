@@ -7,13 +7,15 @@ import type { ResultadoBuscaYoutube } from '../../services/harmonia/api';
 import { carregarBiblioteca, publicarNaBiblioteca } from '../../services/harmonia/biblioteca';
 import type { MusicaBiblioteca, PapelBiblioteca } from '../../services/harmonia/biblioteca';
 import TecladoPiano from './TecladoPiano';
+import { detectarBatidas, temposPorBatidas } from '../../services/harmonia/beatDetector';
+import type { MapaBatidas } from '../../services/harmonia/beatDetector';
 
 // Tocar junto: editor de progressao com acompanhamento do app e modo
 // video original do YouTube sincronizado com a grade de compassos.
 // A sincronizacao inicial e estimada, o professor calibra uma vez e a
 // calibracao fica salva junto da musica no aparelho.
 
-type Modo = 'app' | 'video';
+type Modo = 'app' | 'video' | 'audio';
 type Batida = 'baixo' | 'cima' | 'fantasma' | 'pausa';
 
 interface Compasso {
@@ -230,6 +232,16 @@ export default function TocarJunto() {
   const [secaoAberta, setSecaoAberta] = useState<'musicas' | 'batida' | 'acordes' | 'ajustes' | 'editar' | null>(null);
   const audicaoPadraoRef = useRef(0);
   const [edicaoTexto, setEdicaoTexto] = useState('');
+  // Audio local: arquivo do aluno, batidas detectadas no aparelho.
+  const [audioLocalUrl, setAudioLocalUrl] = useState('');
+  const [audioLocalNome, setAudioLocalNome] = useState('');
+  const [mapaBatidas, setMapaBatidas] = useState<MapaBatidas | null>(null);
+  const [detectandoBatidas, setDetectandoBatidas] = useState(false);
+  const [sincroniaAudio, setSincroniaAudio] = useState<'auto' | 'fixo'>('auto');
+  const [posAudioSeg, setPosAudioSeg] = useState(0);
+  const [tocandoAudio, setTocandoAudio] = useState(false);
+  const [deslocamentoAudio, setDeslocamentoAudio] = useState(0);
+  const audioLocalRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -485,11 +497,16 @@ export default function TocarJunto() {
   }, [agora, tocandoVideo, velocidade]);
 
   const posTemposVideo = (posVideo - musica.offsetSeg) / segPorTempo;
+  const posTemposAudio = sincroniaAudio === 'auto' && mapaBatidas
+    ? temposPorBatidas(mapaBatidas.batidasSeg, posAudioSeg, deslocamentoAudio)
+    : (posAudioSeg - deslocamentoAudio) / segPorTempo;
+  const idxAudio = indicePorTempos(posNoCicloDe(posTemposAudio));
+  const absIdxAudio = idxAudio >= 0 ? cicloDe(posTemposAudio) * itens.length + idxAudio : -1;
   const idxVideo = indicePorTempos(posNoCicloDe(posTemposVideo));
   const absIdxVideo = idxVideo >= 0 ? cicloDe(posTemposVideo) * itens.length + idxVideo : -1;
-  const idxAtual = modo === 'video' ? idxVideo : idxApp;
-  const absIdxAtual = modo === 'video' ? absIdxVideo : absIdxApp;
-  const cicloAtual = modo === 'video' ? cicloDe(posTemposVideo) : cicloDe(posTempos);
+  const idxAtual = modo === 'video' ? idxVideo : modo === 'audio' ? idxAudio : idxApp;
+  const absIdxAtual = modo === 'video' ? absIdxVideo : modo === 'audio' ? absIdxAudio : absIdxApp;
+  const cicloAtual = modo === 'video' ? cicloDe(posTemposVideo) : modo === 'audio' ? cicloDe(posTemposAudio) : cicloDe(posTempos);
   const itemAtual = idxAtual >= 0 ? itens[idxAtual] : undefined;
   const itemProximo = !itens.length || (modoRepeticao === 'completa' && idxAtual >= itens.length - 1)
     ? undefined
@@ -860,6 +877,39 @@ export default function TocarJunto() {
     }
   };
 
+
+  const carregarAudioLocal = async (arquivo: File) => {
+    setDetectandoBatidas(true);
+    setAviso('Detectando as batidas do áudio no seu aparelho…');
+    try {
+      const mapa = await detectarBatidas(arquivo);
+      if (audioLocalUrl) URL.revokeObjectURL(audioLocalUrl);
+      setAudioLocalUrl(URL.createObjectURL(arquivo));
+      setAudioLocalNome(arquivo.name);
+      setMapaBatidas(mapa);
+      setDeslocamentoAudio(0);
+      setPosAudioSeg(0);
+      setModo('audio');
+      setMusica((m) => ({ ...m, bpm: mapa.bpmMedio || m.bpm }));
+      setAviso(`Batidas detectadas: ${mapa.batidasSeg.length} tempos, cerca de ${mapa.bpmMedio} BPM. Toque em Tocar com o áudio e marque o tempo 1 no primeiro acorde.`);
+    } catch {
+      setAviso('Não consegui detectar as batidas desse áudio. Tente outro arquivo, MP3 ou M4A.');
+    } finally {
+      setDetectandoBatidas(false);
+    }
+  };
+  const tocarAudioLocal = () => {
+    const el = audioLocalRef.current;
+    if (!el) return;
+    if (tocandoAudio) { el.pause(); setTocandoAudio(false); }
+    else { void el.play(); setTocandoAudio(true); }
+  };
+  const marcarTempo1Audio = () => {
+    setDeslocamentoAudio(posAudioSeg - (mapaBatidas?.batidasSeg[0] ?? 0));
+    setMarcadoEm(posAudioSeg);
+    setAviso('Tempo 1 alinhado ao mapa de batidas. A grade acompanha a gravação, mesmo se o andamento variar.');
+  };
+
   const cifraAtual = itemAtual ? transporCifra(itemAtual.compasso.acorde, musica.transposicao) : '';
   const cifraProxima = itemProximo ? transporCifra(itemProximo.compasso.acorde, musica.transposicao) : '';
   const infoAtual = cifraAtual ? parseAcorde(cifraAtual) : null;
@@ -904,10 +954,10 @@ export default function TocarJunto() {
     }, (0.06 + totalSubs * subSeg + 0.4) * 1000);
   };
 
-  const posAtualTempos = modo === 'video' ? posTemposVideo : posTempos;
+  const posAtualTempos = modo === 'video' ? posTemposVideo : modo === 'audio' ? posTemposAudio : posTempos;
   const posAtualNoCiclo = posAtualTempos - cicloAtual * totalTempos;
   const subdivisaoAtual = ((Math.floor(posAtualTempos * 2) % musica.batida.length) + musica.batida.length) % musica.batida.length;
-  const tocando = modo === 'video' ? tocandoVideo : tocandoApp;
+  const tocando = modo === 'video' ? tocandoVideo : modo === 'audio' ? tocandoAudio : tocandoApp;
   const encerrada = modoRepeticao === 'completa' && totalTempos > 0 && posAtualTempos >= totalTempos;
 
   // ---- Faixa de compassos que caminha junto ----
@@ -1146,6 +1196,10 @@ export default function TocarJunto() {
           className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modo === 'video' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
           Com o vídeo
         </button>
+        <button onClick={() => { setModo('audio'); pararApp(); }} aria-pressed={modo === 'audio'}
+          className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${modo === 'audio' ? 'bg-brand-gradient text-white shadow-lg' : 'text-gray-400'}`}>
+          Áudio local
+        </button>
       </div>
 
       {aviso && <p className="rounded-xl border border-brand-vibe/40 bg-brand-vibe/10 px-3 py-2 text-sm text-gray-100">{aviso}</p>}
@@ -1184,6 +1238,50 @@ export default function TocarJunto() {
       )}
       {modo === 'video' && !musica.videoId && (
         <p className="rounded-xl bg-white/5 px-3 py-3 text-sm text-gray-300">Abra o menu Músicas aqui embaixo e cole o link do YouTube para carregar o vídeo.</p>
+      )}
+
+
+      {modo === 'audio' && (
+        <div className="space-y-2 rounded-2xl border border-white/10 bg-white/5 p-3">
+          <label className={`${botao} block cursor-pointer bg-white/10 text-center text-white ${detectandoBatidas ? 'pointer-events-none opacity-50' : ''}`}>
+            {detectandoBatidas ? 'Detectando batidas…' : audioLocalNome ? `Trocar áudio: ${audioLocalNome}` : 'Escolher áudio da música (MP3, M4A…)'}
+            <input type="file" accept="audio/*" className="hidden" disabled={detectandoBatidas}
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void carregarAudioLocal(f); }} />
+          </label>
+          {audioLocalUrl && (
+            <>
+              <audio ref={audioLocalRef} src={audioLocalUrl} preload="auto"
+                onTimeUpdate={(e) => setPosAudioSeg(e.currentTarget.currentTime)}
+                onPlay={() => setTocandoAudio(true)}
+                onPause={() => setTocandoAudio(false)}
+                onEnded={() => setTocandoAudio(false)} />
+              <div className="flex flex-wrap items-center gap-2">
+                <button onClick={tocarAudioLocal} className="flex-1 rounded-2xl bg-brand-gradient px-4 py-3.5 text-base font-bold text-white shadow-lg">
+                  {tocandoAudio ? 'Pausar áudio e compassos' : 'Tocar com o áudio'}
+                </button>
+                <button onClick={marcarTempo1Audio} aria-live="polite"
+                  className={`rounded-2xl px-4 py-3.5 text-base font-bold text-white shadow-lg transition ${marcadoEm !== null ? 'bg-emerald-500' : 'bg-white/10 border border-brand-vibe/60'}`}>
+                  Marcar tempo 1
+                </button>
+              </div>
+              <div className="flex gap-1 rounded-2xl border border-white/10 bg-[#1A202C] p-1" role="tablist" aria-label="Sincronia do áudio local">
+                <button onClick={() => setSincroniaAudio('auto')} aria-pressed={sincroniaAudio === 'auto'}
+                  className={`flex-1 rounded-xl py-2 text-sm font-semibold ${sincroniaAudio === 'auto' ? 'bg-brand-gradient text-white' : 'text-gray-400'}`}>
+                  Automática (batidas)
+                </button>
+                <button onClick={() => setSincroniaAudio('fixo')} aria-pressed={sincroniaAudio === 'fixo'}
+                  className={`flex-1 rounded-xl py-2 text-sm font-semibold ${sincroniaAudio === 'fixo' ? 'bg-brand-gradient text-white' : 'text-gray-400'}`}>
+                  BPM fixo
+                </button>
+              </div>
+              {mapaBatidas && (
+                <p className="text-center text-xs text-gray-400">
+                  {mapaBatidas.batidasSeg.length} batidas detectadas · cerca de {mapaBatidas.bpmMedio} BPM · {formatarTempo(posAudioSeg)}
+                </p>
+              )}
+            </>
+          )}
+        </div>
       )}
 
         {modo === 'app' && (
