@@ -835,6 +835,7 @@ export default function TocarJunto() {
     }
     setGerando(true);
     setAviso('Ouvindo o áudio e gerando a progressão dele…');
+    void carregarAudioLocal(arquivo);
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
         const leitor = new FileReader();
@@ -898,6 +899,16 @@ export default function TocarJunto() {
       setDetectandoBatidas(false);
     }
   };
+  useEffect(() => {
+    if (!tocandoAudio) return;
+    let raf = 0;
+    const passo = () => {
+      if (audioLocalRef.current) setPosAudioSeg(audioLocalRef.current.currentTime);
+      raf = requestAnimationFrame(passo);
+    };
+    raf = requestAnimationFrame(passo);
+    return () => cancelAnimationFrame(raf);
+  }, [tocandoAudio]);
   const tocarAudioLocal = () => {
     const el = audioLocalRef.current;
     if (!el) return;
@@ -1158,7 +1169,7 @@ export default function TocarJunto() {
           </div>
         )}
         <label className={`block cursor-pointer text-center text-xs font-semibold text-gray-300 underline ${gerando ? 'pointer-events-none opacity-50' : ''}`}>
-          {gerando ? 'Analisando…' : 'Ou enviar o áudio da música para análise'}
+          {gerando ? 'Analisando…' : 'Ou enviar o áudio: gera a cifra e toca aqui'}
           <input type="file" accept="audio/*" className="hidden" disabled={gerando}
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void analisarArquivoAudio(f); }} />
         </label>
