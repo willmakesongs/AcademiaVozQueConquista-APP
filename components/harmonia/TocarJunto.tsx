@@ -999,6 +999,10 @@ export default function TocarJunto() {
             <button onClick={tocarVideo} className="flex-1 rounded-2xl bg-brand-gradient px-4 py-3.5 text-base font-bold text-white shadow-lg">
               {tocandoVideo ? 'Pausar vídeo e compassos' : 'Tocar com o vídeo'}
             </button>
+            <button onClick={marcarTempo1} aria-live="polite"
+              className={`rounded-2xl px-4 py-3.5 text-base font-bold text-white shadow-lg transition ${marcadoEm !== null ? 'bg-emerald-500' : 'bg-white/10 border border-brand-vibe/60'}`}>
+              {marcadoEm !== null ? `Tempo 1 ✓ ${formatarTempo(marcadoEm)}` : 'Marcar tempo 1'}
+            </button>
             {tocandoVideo && !somConfirmado && (
               <button onClick={() => { liberarSom(); [300, 900].forEach((ms) => setTimeout(liberarSom, ms)); setDiagnostico('Som liberado por aqui. Se ainda estiver mudo, toque no alto-falante dentro do vídeo.'); }}
                 className="rounded-2xl bg-amber-400 px-4 py-3.5 text-base font-bold text-black">
