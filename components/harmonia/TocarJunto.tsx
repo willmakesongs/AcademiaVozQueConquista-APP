@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AcordeInfo, InstrumentoOuvir } from '../../services/harmonia/teoria';
 import { formasCAGED, midisDoAcorde, montarAcorde, nomeNota, parseAcorde } from '../../services/harmonia/teoria';
 import { pararTudo, prepararAmostrasBatida, tocarBatida, tocarClique } from '../../services/harmonia/audio';
-import { askHarmonia, buscarMusicasYoutube } from '../../services/harmonia/api';
+import { analisarAudioMusica, askHarmonia, buscarMusicasYoutube } from '../../services/harmonia/api';
 import type { ResultadoBuscaYoutube } from '../../services/harmonia/api';
 import { carregarBiblioteca, publicarNaBiblioteca } from '../../services/harmonia/biblioteca';
 import type { MusicaBiblioteca, PapelBiblioteca } from '../../services/harmonia/biblioteca';
@@ -717,8 +717,27 @@ export default function TocarJunto() {
       const r = await fetch(`https://www.youtube.com/oembed?url=https://youtu.be/${videoId}&format=json`);
       if (r.ok) { const j = await r.json(); tituloVideo = j.title ?? ''; canal = j.author_name ?? ''; }
     } catch { /* segue sem titulo */ }
+    // Musica nova troca tudo de uma vez: titulo, video e grade. Nunca
+    // mostrar os acordes da musica anterior sobre o video novo.
+    const aguardando: Musica = {
+      id: novoId(), titulo: tituloVideo || 'Nova música do YouTube',
+      artista: canal || undefined, bpm: 90, formula: 4,
+      partes: [{ id: novoId(), nome: 'Gerando a cifra…', repeticoes: 1,
+        compassos: [comp('Am', 4), comp('Am', 4), comp('Am', 4), comp('Am', 4)] }],
+      videoId, videoUrl: link, capo: 0, transposicao: 0, offsetSeg: 0,
+      batida: batidaPadrao(4), modoRepeticao: 'ciclo',
+    };
+    setMusica(aguardando);
+    setParteAlvoId(aguardando.partes[0].id);
+    setModo('video');
+    setSecaoAberta(null);
+    setAviso('Analisando a nova música e gerando a progressão dela…');
     try {
-      const resposta = await askHarmonia({
+      let dados: any = null;
+      let ultimoErro: unknown = null;
+      for (let tentativa = 0; tentativa < 2 && !dados; tentativa += 1) {
+        try {
+          const resposta = await askHarmonia({
         message: [
           `Gere um rascunho de cifra para tocar junto com este vídeo do YouTube: https://youtu.be/${videoId}`,
           tituloVideo ? `Título do vídeo: ${tituloVideo}. Canal: ${canal}.` : '',
@@ -735,12 +754,15 @@ export default function TocarJunto() {
         instrumento: 'violao',
         atalho: 'youtube',
       });
-      const trecho = resposta.texto.match(/\{[\s\S]*\}/);
-      if (!trecho) throw new Error('sem json');
-      const dados = JSON.parse(trecho[0]);
+          const trecho = resposta.texto.replace(/```json|```/g, '').match(/\{[\s\S]*\}/);
+          if (!trecho) throw new Error('sem json');
+          dados = JSON.parse(trecho[0]);
+        } catch (e) { ultimoErro = e; }
+      }
+      if (!dados) throw ultimoErro ?? new Error('sem dados');
       if (!dados.conhecida || !Array.isArray(dados.partes) || !dados.partes.length) {
-        setAviso('Não conheço essa música com segurança para gerar a cifra sem ouvir o áudio. Monte a progressão no editor abaixo ou peça ao professor para conferir e montar com você.');
-        setMusica((m) => ({ ...m, videoId, videoUrl: link }));
+        setAviso('Não conheço essa música com segurança para gerar a cifra sem ouvir o áudio. Envie o áudio dela no botão Analisar áudio da música, monte a progressão no editor ou peça ao professor para conferir com você.');
+        setMusica((m) => ({ ...m, partes: [{ id: novoId(), nome: 'Monte a progressão', repeticoes: 1, compassos: [comp('Am', 4), comp('F', 4), comp('C', 4), comp('G', 4)] }] }));
         setModo('video');
         return;
       }
@@ -778,10 +800,61 @@ export default function TocarJunto() {
         ? 'Rascunho gerado só com o ciclo principal, porque a estrutura completa dessa música eu não conheço com segurança e não vou inventar compassos. Confira os acordes, complete as partes e repetições no editor se quiser a música inteira, e calibre o tempo 1 uma vez. Depois salve a música.'
         : 'Rascunho gerado com a estrutura completa proposta. Confira os acordes e as repetições ouvindo a gravação, corrija o que estiver errado e calibre o tempo 1 uma vez. Depois salve a música.');
     } catch {
-      setAviso('Não consegui gerar o rascunho agora. Confira se está logado como aluno ativo e tente de novo, ou monte a progressão no editor.');
-      setMusica((m) => ({ ...m, videoId, videoUrl: link }));
+      setAviso('Não consegui gerar a cifra dessa música agora, e apaguei a progressão anterior para não misturar as músicas. Toque em Gerar cifra de novo, envie o áudio dela para análise real, ou monte a progressão no editor.');
+      setMusica((m) => ({ ...m, partes: [{ id: novoId(), nome: 'Monte a progressão', repeticoes: 1, compassos: [comp('Am', 4), comp('F', 4), comp('C', 4), comp('G', 4)] }] }));
       setModo('video');
       setSecaoAberta(null);
+    } finally {
+      setGerando(false);
+    }
+  };
+
+
+  // Analise real: o aluno envia o audio da musica e o assistente ouve.
+  const analisarArquivoAudio = async (arquivo: File) => {
+    if (arquivo.size > 10 * 1024 * 1024) {
+      setAviso('Esse áudio passou de 10 MB. Envie um trecho menor da música, um ou dois minutos já bastam.');
+      return;
+    }
+    setGerando(true);
+    setAviso('Ouvindo o áudio e gerando a progressão dele…');
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const leitor = new FileReader();
+        leitor.onload = () => resolve(String(leitor.result).split(',')[1] ?? '');
+        leitor.onerror = () => reject(new Error('leitura'));
+        leitor.readAsDataURL(arquivo);
+      });
+      const texto = await analisarAudioMusica(base64, arquivo.type || 'audio/mpeg', arquivo.name);
+      const trecho = texto.replace(/```json|```/g, '').match(/\{[\s\S]*\}/);
+      if (!trecho) throw new Error('sem json');
+      const dados = JSON.parse(trecho[0]);
+      const formula = [2, 3, 4, 6].includes(dados.formula) ? dados.formula : 4;
+      const partes: Parte[] = (Array.isArray(dados.partes) ? dados.partes : []).slice(0, 12).map((pt: any) => ({
+        id: novoId(), nome: String(pt.nome ?? 'Parte'),
+        repeticoes: Math.min(16, Math.max(1, Number(pt.repeticoes) || 1)),
+        compassos: (Array.isArray(pt.compassos) ? pt.compassos : [])
+          .filter((c: any) => parseAcorde(String(c.acorde ?? '')))
+          .slice(0, 64)
+          .map((c: any) => comp(parseAcorde(String(c.acorde))!.cifra, Math.min(12, Math.max(1, Number(c.tempos) || formula)))),
+      })).filter((pt: Parte) => pt.compassos.length);
+      if (!partes.length) throw new Error('sem compassos');
+      setMusica((m) => ({
+        ...m, id: novoId(),
+        titulo: String(dados.titulo ?? arquivo.name.replace(/\.[^.]+$/, '')),
+        bpm: Math.min(240, Math.max(40, Number(dados.bpm) || m.bpm)),
+        formula, partes,
+        tom: dados.tom ? String(dados.tom) : undefined,
+        fonte: 'Análise do áudio enviado',
+        capo: Math.min(7, Math.max(0, Number(dados.capo) || 0)),
+        transposicao: 0, offsetSeg: 0, batida: batidaPadrao(formula),
+        modoRepeticao: dados.modoRepeticao === 'ciclo' || dados.estruturaConhecida === false ? 'ciclo' : 'completa',
+      }));
+      setParteAlvoId(partes[0].id);
+      setSecaoAberta(null);
+      setAviso('Progressão gerada ouvindo o áudio que você enviou. Confira tocando junto, corrija o que precisar e calibre o tempo 1. Depois salve a música.');
+    } catch (e: any) {
+      setAviso(e?.message ?? 'Não consegui analisar esse áudio agora. Tente um trecho mais curto e limpo.');
     } finally {
       setGerando(false);
     }
@@ -1212,8 +1285,13 @@ export default function TocarJunto() {
             {gerando ? 'Gerando…' : 'Gerar cifra'}
           </button>
         </div>
+        <label className={`${botao} block cursor-pointer bg-white/10 text-center text-white ${gerando ? 'pointer-events-none opacity-50' : ''}`}>
+          {gerando ? 'Analisando…' : 'Analisar áudio da música (MP3, M4A…)'}
+          <input type="file" accept="audio/*" className="hidden" disabled={gerando}
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void analisarArquivoAudio(f); }} />
+        </label>
         <p className="text-xs leading-relaxed text-amber-200/90">
-          O assistente não ouve o áudio. A cifra é um rascunho pelo conhecimento da música e por songbooks consagrados, quando conhecidos. O professor confere e corrige, e a sincronização inicial é estimada até calibrar o tempo 1 uma vez.
+          Pelo link, o assistente não ouve o áudio do YouTube, porque o YouTube não entrega esse áudio ao app. Para análise de verdade, envie o arquivo de áudio da música aqui em cima. Pelo link, A cifra é um rascunho pelo conhecimento da música e por songbooks consagrados, quando conhecidos. O professor confere e corrige, e a sincronização inicial é estimada até calibrar o tempo 1 uma vez.
         </p>
       </div>
 

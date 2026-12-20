@@ -351,6 +351,61 @@ serve(async (req) => {
       }
       return buscarNoYoutube(termo)
     }
+    // Analise real do audio enviado pelo aluno. O YouTube nao entrega
+    // o audio do video ao app; aqui o Gemini ouve o arquivo de verdade.
+    if (body.acao === 'analisar-audio') {
+      const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64 : ''
+      const mimeType = sanitize(body.mimeType, 60) || 'audio/mpeg'
+      const tituloAudio = sanitize(body.titulo, 160)
+      if (!audioBase64 || audioBase64.length > 14_000_000) {
+        return jsonError(400, 'Envie um áudio de até cerca de 10 MB, um trecho limpo da música já ajuda.')
+      }
+      if (!mimeType.startsWith('audio/')) {
+        return jsonError(400, 'Esse arquivo não parece ser um áudio. Envie MP3, M4A, WAV ou OGG.')
+      }
+      const apiKeyAudio = Deno.env.get('GEMINI_API_KEY')
+      if (!apiKeyAudio) {
+        return jsonError(503, 'O Assistente de Harmonia está em preparação. Tente de novo em breve.')
+      }
+      const { data: usoAudio, error: erroUsoAudio } = await admin.rpc(
+        'harmonia_register_usage',
+        { p_user_id: userId, p_limit: DAILY_LIMIT },
+      )
+      if (erroUsoAudio) {
+        return jsonError(503, 'O Assistente de Harmonia está em preparação. Tente de novo em breve.')
+      }
+      if (usoAudio === null || usoAudio === undefined) {
+        return jsonError(429, `Você já usou suas ${DAILY_LIMIT} perguntas de hoje no Assistente de Harmonia. Amanhã o limite renova e a gente continua.`)
+      }
+      try {
+        const genAI = new GoogleGenerativeAI(apiKeyAudio)
+        const model = genAI.getGenerativeModel({
+          model: MODEL,
+          generationConfig: { temperature: 0.3, maxOutputTokens: 4096 },
+        })
+        const prompt = [
+          'Ouça este áudio de música e gere a cifra para tocar junto.',
+          tituloAudio ? `Nome do arquivo ou da música: ${tituloAudio}.` : '',
+          'Identifique tom, andamento aproximado em BPM, fórmula de compasso e a progressão de acordes por partes, com repetições.',
+          'Se o áudio for curto ou só um trecho, responda estruturaConhecida false e modoRepeticao ciclo com o ciclo ouvido.',
+          'Responda somente com JSON válido, sem texto fora dele, neste formato:',
+          '{"conhecida":true,"estruturaConhecida":true,"modoRepeticao":"completa","titulo":"nome da música","tom":"tom estimado","bpm":100,"formula":4,"capo":0,"fonte":"análise do áudio enviado","partes":[{"nome":"Verso","repeticoes":2,"compassos":[{"acorde":"Am","tempos":4}]}]}',
+          'Use cifras brasileiras, 7M para sétima maior. Cada compasso com acorde e duração em tempos.',
+        ].filter(Boolean).join('\n')
+        const result = await model.generateContent([
+          prompt,
+          { inlineData: { data: audioBase64, mimeType } },
+        ])
+        const texto = result.response.text()
+        if (!texto.trim()) throw new Error('vazio')
+        return new Response(JSON.stringify({ texto }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
+        })
+      } catch {
+        console.error('harmonia-ai-brain: falha na analise de audio')
+        return jsonError(502, 'Não consegui analisar esse áudio agora. Tente um trecho mais curto e limpo da música.')
+      }
+    }
     const rawMessage = typeof body.message === 'string' ? body.message : ''
     if (rawMessage.trim().length > MAX_MESSAGE_CHARS) {
       return jsonError(

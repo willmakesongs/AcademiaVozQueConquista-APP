@@ -555,3 +555,45 @@ export async function buscarMusicasYoutube(
     (r: any) => r && typeof r.videoId === 'string' && typeof r.titulo === 'string',
   );
 }
+
+// Analise real do audio enviado pelo aluno: a Edge Function ouve o
+// arquivo com o Gemini e devolve o JSON da cifra. O YouTube nao entrega
+// o audio do video ao app, por isso a analise de verdade e por arquivo.
+export async function analisarAudioMusica(
+  audioBase64: string,
+  mimeType: string,
+  titulo: string,
+): Promise<string> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) {
+    throw new HarmoniaApiError('Entre com sua conta de aluno para analisar o áudio.', 401);
+  }
+  const supabaseUrl =
+    (supabase as any).supabaseUrl ?? 'https://sedjnyryixudxmmkeoam.supabase.co';
+  const anonKey = (supabase as any).supabaseKey ?? '';
+  let response: Response;
+  try {
+    response = await fetch(`${supabaseUrl}/functions/v1/harmonia-ai-brain`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+        apikey: anonKey,
+      },
+      body: JSON.stringify({ acao: 'analisar-audio', audioBase64, mimeType, titulo }),
+    });
+  } catch {
+    throw new HarmoniaApiError('Não consegui enviar o áudio agora. Confira sua conexão e tente de novo.', 0);
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok || typeof data?.texto !== 'string' || !data.texto.trim()) {
+    throw new HarmoniaApiError(
+      typeof data?.error === 'string'
+        ? data.error
+        : 'Não consegui analisar esse áudio agora. Tente um trecho mais curto e limpo da música.',
+      response.status || 502,
+    );
+  }
+  return data.texto;
+}
