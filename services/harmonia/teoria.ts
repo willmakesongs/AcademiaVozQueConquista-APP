@@ -1024,7 +1024,7 @@ export function montagemPiano(acorde: AcordeInfo, inversao = 0): NotaPianoMontag
 }
 
 export interface IntervaloAcorde {
-  /** Simbolo curto para o desenho, ex.: "F", "3", "♭7", "9". */
+  /** Simbolo curto para o desenho, ex.: "1", "3", "♭7", "9". */
   curto: string;
   /** Nome completo para a lista, ex.: "fundamental", "terça maior". */
   completo: string;
@@ -1032,7 +1032,7 @@ export interface IntervaloAcorde {
 }
 
 const INTERVALOS_POR_SEMITONS: Record<number, [string, string]> = {
-  0: ['F', 'fundamental'],
+  0: ['1', 'fundamental, grau 1'],
   1: ['♭9', 'nona menor'],
   2: ['9', 'nona maior'],
   3: ['♭3', 'terça menor'],
