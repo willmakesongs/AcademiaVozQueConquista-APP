@@ -9,6 +9,7 @@ import {
   escalasNoMesmoAcorde,
   midisDoAcorde,
   modos,
+  finalizacaoEstendida,
   retornoCromaticoIV,
   substituicoes,
 } from '../../services/harmonia/teoria';
@@ -513,6 +514,40 @@ function FerramentaSubstituir({ ctx }: { ctx: ContextoFerramenta }) {
             <p className="mt-1 text-sm text-white/80">{retorno.explicacao}</p>
             {linha('Caminho simples, I, IV, III, II, I', retorno.simples, 'retorno-simples')}
             {linha('Movimento cromático do IV ao I', retorno.cromatico, 'retorno-cromatico')}
+          </div>
+        );
+      })()}
+
+      {!menor && (() => {
+        const fim = finalizacaoEstendida(tonPc);
+        const linha = (titulo: string, acordes: typeof fim.normal, id: string) => (
+          <div className="mt-2">
+            <div className="text-sm font-semibold">{titulo}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              {acordes.map((a, idx) => (
+                <span key={idx} className={`inline-block rounded-lg px-2 py-0.5 font-bold transition ${
+                  ctx.tocandoId === id && ctx.passo === idx
+                    ? 'bg-brand-gradient text-white ring-2 ring-white scale-110'
+                    : 'bg-white/10 text-white'
+                }`}>{a.cifra}</span>
+              ))}
+              <BotaoOuvir
+                rotulo={`Ouvir: ${titulo}`}
+                ativo={ctx.tocandoId === id}
+                onClick={() => ctx.alternar(id, async (onPasso) => {
+                  await tocarProgressao(acordes.map((a) => midisDoAcorde(a)), ctx.instrumento, 1.5, onPasso);
+                })}
+              />
+            </div>
+          </div>
+        );
+        return (
+          <div className="rounded-2xl bg-brand-card p-4 text-white">
+            <div className="font-bold">Finalizar a música estendendo a expectativa</div>
+            <p className="mt-1 text-sm text-white/80">{fim.explicacao}</p>
+            {linha('Final normal, II, V, I', fim.normal, 'fim-normal')}
+            {linha('Resolve um instante no emprestado maior', fim.emprestado, 'fim-emprestado')}
+            {linha('Resolve um instante no IV menor emprestado', fim.emprestadoMenor, 'fim-emprestado-menor')}
           </div>
         );
       })()}
