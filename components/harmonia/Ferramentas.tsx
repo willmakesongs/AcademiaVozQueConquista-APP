@@ -22,7 +22,7 @@ import TecladoPiano from './TecladoPiano';
 import BracoViolao from './BracoViolao';
 import MontarAcorde from './MontarAcorde';
 
-export type FerramentaId = 'campo' | 'modos' | 'dois-cinco-um' | 'substituir' | 'montar' | 'escalas' | 'mesmo-acorde' | 'frases';
+export type FerramentaId = 'campo' | 'modos' | 'dois-cinco-um' | 'substituir' | 'montar' | 'escalas' | 'mesmo-acorde' | 'plano-12' | 'frases';
 
 interface Props {
   /** Leva uma pergunta pronta para o chat do assistente. */
@@ -39,6 +39,7 @@ const FERRAMENTAS: { id: FerramentaId; nome: string; icone: string; resumo: stri
   { id: 'montar', nome: 'Montar acorde', icone: 'back_hand', resumo: 'CAGED e piano de duas mãos' },
   { id: 'escalas', nome: 'Escalas e improviso', icone: 'trending_up', resumo: 'Arpejos, dicas e backing tracks' },
   { id: 'mesmo-acorde', nome: 'Várias escalas, um acorde', icone: 'hub', resumo: 'Arpejos intercambiáveis no mesmo baixo' },
+  { id: 'plano-12', nome: 'Plano de 12 semanas', icone: 'calendar_month', resumo: 'Trilha guiada: entender o braço' },
   { id: 'frases', nome: 'Frases', icone: 'music_note', resumo: 'Banco de frases para improvisar' },
 ];
 
@@ -897,6 +898,99 @@ function FerramentaMesmoAcorde({ ctx }: { ctx: ContextoFerramenta }) {
   );
 }
 
+
+interface SemanaPlano {
+  semana: number;
+  nivel: 'Base' | 'Fluxo' | 'Controle';
+  titulo: string;
+  objetivo: string;
+  pratica: string;
+  ferramenta?: FerramentaId;
+  ferramentaNome?: string;
+}
+
+const PLANO_12: SemanaPlano[] = [
+  { semana: 1, nivel: 'Base', titulo: 'Intervalos no braço', objetivo: 'Enxergar distâncias entre notas em vez de decorar desenhos: 2ª, 3ª, 4ª, 5ª, 6ª, 7ª e 8ª a partir de qualquer casa.', pratica: '15 a 25 minutos por dia: escolha uma nota, ache cada intervalo cantando antes de tocar.', ferramenta: 'montar', ferramentaNome: 'Montar acorde' },
+  { semana: 2, nivel: 'Base', titulo: 'Escala maior e enarmonia', objetivo: 'A escala maior como mapa mãe, bemol, sustenido e notas com dois nomes.', pratica: 'Toque a escala maior em dois tons por dia nomeando os graus em voz alta.', ferramenta: 'campo', ferramentaNome: 'Campo harmônico' },
+  { semana: 3, nivel: 'Base', titulo: 'Tríades, CAGED e inversões', objetivo: 'Montar tríades maiores e menores em todas as regiões do braço, com inversões.', pratica: 'Uma tríade por dia em três regiões, ouvindo cada inversão no app.', ferramenta: 'montar', ferramentaNome: 'Montar acorde' },
+  { semana: 4, nivel: 'Fluxo', titulo: 'Tétrades e inversões', objetivo: 'Acordes de quatro notas: 7M, m7 e dominante, com inversões ligadas por voz comum.', pratica: 'Ligue C7M a F7M e Cm7 a Eb7M movendo o mínimo possível os dedos.', ferramenta: 'montar', ferramentaNome: 'Montar acorde' },
+  { semana: 5, nivel: 'Fluxo', titulo: 'Campo harmônico em graus', objetivo: 'Parar de decorar cifra e pensar em graus: o mesmo desenho serve para todos os tons.', pratica: 'Toque I, IV, V e ii, V, I em três tons diferentes sem olhar cifra.', ferramenta: 'campo', ferramentaNome: 'Campo harmônico' },
+  { semana: 6, nivel: 'Fluxo', titulo: 'II, V, I e substituições', objetivo: 'A cadência principal maior e menor, com SubV7, backdoor e retorno cromático do IV.', pratica: 'Um II, V, I por dia com uma substituição diferente, ouvindo o baixo.', ferramenta: 'substituir', ferramentaNome: 'Substituir acordes' },
+  { semana: 7, nivel: 'Controle', titulo: 'Pentatônica com intenção', objetivo: 'Mapear o braço com a pentatônica sabendo onde estão fundamental, terça e sétima.', pratica: 'Fraseie sobre backing track pousando nas notas alvo, sem subir e descer a escala.', ferramenta: 'escalas', ferramentaNome: 'Escalas e improviso' },
+  { semana: 8, nivel: 'Controle', titulo: 'Pergunta, resposta e motivos', objetivo: 'Frasear como conversa: motivo curto, repetição com variação, dinâmica e expressão.', pratica: 'Grave 1 minuto de solo por dia e ouça onde a frase respira.', ferramenta: 'frases', ferramentaNome: 'Frases' },
+  { semana: 9, nivel: 'Controle', titulo: 'Modos gregos de verdade', objetivo: 'Modo não é digitação: é sonoridade com nota característica, jônio, lídio, mixolídio, dórico e eólio.', pratica: 'Um modo por dia sobre um acorde só, destacando a nota característica.', ferramenta: 'modos', ferramentaNome: 'Modos gregos' },
+  { semana: 10, nivel: 'Controle', titulo: 'Várias escalas, um acorde', objetivo: 'Arpejos intercambiáveis sobre o mesmo baixo: menor seis dórico, menor turbinado e caminhos do dominante.', pratica: 'Loop num acorde só, um caminho por compasso, pousando no arpejo próprio.', ferramenta: 'mesmo-acorde', ferramentaNome: 'Várias escalas, um acorde' },
+  { semana: 11, nivel: 'Controle', titulo: 'Ouvido: progressões e baixo', objetivo: 'Reconhecer progressões clichês pelo ouvido e pelo caminho do baixo, ouvido vertical.', pratica: 'Ouça uma música por dia e escreva os graus antes de conferir a cifra.', ferramenta: 'dois-cinco-um', ferramentaNome: 'II, V, I' },
+  { semana: 12, nivel: 'Controle', titulo: 'Repertório harmônico e finalização', objetivo: 'Juntar tudo numa música: substituições, empréstimo modal e final estendendo a expectativa.', pratica: 'Escolha uma música do repertório, rearmonize um trecho e toque para o professor.', ferramenta: 'substituir', ferramentaNome: 'Substituir acordes' },
+];
+
+function FerramentaPlano12({ abrirFerramenta }: { abrirFerramenta: (id: FerramentaId) => void }) {
+  const [feitas, setFeitas] = useState<number[]>(() => {
+    try {
+      const bruto = window.localStorage.getItem('harmonia-plano-12');
+      return bruto ? (JSON.parse(bruto) as number[]) : [];
+    } catch { return []; }
+  });
+  const alternar = (semana: number) => {
+    setFeitas((atual) => {
+      const novas = atual.includes(semana)
+        ? atual.filter((s) => s !== semana)
+        : [...atual, semana].sort((a, b) => a - b);
+      try { window.localStorage.setItem('harmonia-plano-12', JSON.stringify(novas)); } catch { /* sem persistencia */ }
+      return novas;
+    });
+  };
+  const pct = Math.round((feitas.length / PLANO_12.length) * 100);
+  return (
+    <div className="space-y-3">
+      <div className="rounded-2xl bg-brand-card p-4">
+        <div className="text-lg font-bold">Plano de 12 semanas</div>
+        <p className="mt-1 text-sm text-white/80">
+          Para quem já faz acordes e conhece alguma escala, mas se sente travado no desenho.
+          O desenho mostra onde estão as notas, a harmonia mostra para onde ir. Uma semana de
+          cada vez, 15 a 25 minutos por dia, com dias de revisão e de descanso. Marque a semana
+          quando cumprir e traga o vídeo tocando para a aula.
+        </p>
+        <div className="mt-3 h-3 overflow-hidden rounded-full bg-white/10">
+          <div className="h-full bg-brand-gradient transition-all" style={{ width: `${pct}%` }} />
+        </div>
+        <div className="mt-1 text-sm font-bold">{feitas.length} de 12 semanas · {pct}%</div>
+      </div>
+      {PLANO_12.map((item) => {
+        const feita = feitas.includes(item.semana);
+        return (
+          <div key={item.semana} className={`rounded-2xl p-4 ${feita ? 'bg-brand-gradient text-white' : 'bg-brand-card text-white'}`}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wide opacity-75">
+                  Semana {item.semana} · {item.nivel}
+                </div>
+                <div className="font-bold">{item.titulo}</div>
+              </div>
+              <button type="button" onClick={() => alternar(item.semana)} aria-pressed={feita}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${feita ? 'bg-white text-black' : 'bg-white/15 text-white'}`}>
+                {feita ? 'Feita' : 'Marcar feita'}
+              </button>
+            </div>
+            <p className="mt-1 text-sm opacity-85">{item.objetivo}</p>
+            <p className="mt-1 text-sm opacity-85"><strong>Prática:</strong> {item.pratica}</p>
+            {item.ferramenta && (
+              <button type="button" onClick={() => abrirFerramenta(item.ferramenta as FerramentaId)}
+                className="mt-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white">
+                Abrir {item.ferramentaNome}
+              </button>
+            )}
+          </div>
+        );
+      })}
+      <p className="text-sm text-white/70">
+        Entenda. Toque. Conquiste. O plano é da Academia Voz que Conquista, para estudar com
+        o professor acompanhando semana a semana.
+      </p>
+    </div>
+  );
+}
+
 function FerramentaFrases({ ctx }: { ctx: ContextoFerramenta }) {
   const [contexto, setContexto] = useState<ContextoFrase>('maior');
   const [tonPc, setTonPc] = useState(0);
@@ -1103,6 +1197,7 @@ export function Ferramentas({ onPerguntar, initialTool: initialToolRaw = 'campo'
         )}
         {ferramenta === 'escalas' && <FerramentaEscalas ctx={ctx} />}
         {ferramenta === 'mesmo-acorde' && <FerramentaMesmoAcorde ctx={ctx} />}
+        {ferramenta === 'plano-12' && <FerramentaPlano12 abrirFerramenta={(id) => { parar(); setFerramenta(id); }} />}
         {ferramenta === 'frases' && <FerramentaFrases ctx={ctx} />}
       </div>
 
