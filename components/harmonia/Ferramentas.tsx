@@ -6,6 +6,7 @@ import {
   campoHarmonico,
   doisCincoUm,
   escalasImproviso,
+  escalasNoMesmoAcorde,
   midisDoAcorde,
   modos,
   substituicoes,
@@ -19,7 +20,7 @@ import TecladoPiano from './TecladoPiano';
 import BracoViolao from './BracoViolao';
 import MontarAcorde from './MontarAcorde';
 
-export type FerramentaId = 'campo' | 'modos' | 'dois-cinco-um' | 'substituir' | 'montar' | 'escalas' | 'frases';
+export type FerramentaId = 'campo' | 'modos' | 'dois-cinco-um' | 'substituir' | 'montar' | 'escalas' | 'mesmo-acorde' | 'frases';
 
 interface Props {
   /** Leva uma pergunta pronta para o chat do assistente. */
@@ -35,6 +36,7 @@ const FERRAMENTAS: { id: FerramentaId; nome: string; icone: string; resumo: stri
   { id: 'substituir', nome: 'Substituir acordes', icone: 'swap_horiz', resumo: 'SubV7, backdoor e mais' },
   { id: 'montar', nome: 'Montar acorde', icone: 'back_hand', resumo: 'CAGED e piano de duas mãos' },
   { id: 'escalas', nome: 'Escalas e improviso', icone: 'trending_up', resumo: 'Arpejos, dicas e backing tracks' },
+  { id: 'mesmo-acorde', nome: 'Várias escalas, um acorde', icone: 'hub', resumo: 'Arpejos intercambiáveis no mesmo baixo' },
   { id: 'frases', nome: 'Frases', icone: 'music_note', resumo: 'Banco de frases para improvisar' },
 ];
 
@@ -735,6 +737,97 @@ function FerramentaEscalas({ ctx }: { ctx: ContextoFerramenta }) {
 }
 
 
+
+function FerramentaMesmoAcorde({ ctx }: { ctx: ContextoFerramenta }) {
+  const [fundamentalPc, setFundamentalPc] = useState(7);
+  const [sufixo, setSufixo] = useState('7');
+  const resultado = useMemo(
+    () => escalasNoMesmoAcorde(fundamentalPc, sufixo),
+    [fundamentalPc, sufixo],
+  );
+  const tipos = [
+    { sufixo: '7', rotulo: 'Dominante 7' },
+    { sufixo: '7M', rotulo: 'Maior 7M' },
+    { sufixo: 'm7', rotulo: 'Menor m7' },
+    { sufixo: 'm7(♭5)', rotulo: 'Meio diminuto' },
+  ];
+  const raizMidi = 60 + ((fundamentalPc - 0 + 12) % 12);
+  return (
+    <div className="space-y-3">
+      <div className="rounded-2xl bg-brand-card p-4">
+        <div className="text-lg font-bold">Várias escalas no mesmo acorde</div>
+        <p className="mt-1 text-sm text-white/80">
+          Todo acorde pode ser todo acorde, se você manjar os paranauê. Sobre o mesmo baixo,
+          arpejos e escalas do mesmo universo harmônico são intercambiáveis e cada um vira
+          uma sonoridade. Escolha o acorde e ouça cada caminho sobre ele.
+        </p>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <SeletorTom valor={fundamentalPc} onChange={setFundamentalPc} rotulo="Fundamental" />
+          <label className="text-xs text-white/60">
+            Tipo de acorde
+            <select value={sufixo} onChange={(e) => setSufixo(e.target.value)}
+              className="mt-1 w-full rounded-xl bg-brand-card px-3 py-2 text-base text-white">
+              {tipos.map((t) => <option key={t.sufixo} value={t.sufixo}>{t.rotulo}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-3xl font-black">{resultado.acorde.cifra}</span>
+          <BotaoOuvir
+            rotulo={`Ouvir o acorde ${resultado.acorde.cifra}`}
+            texto="Ouvir o acorde"
+            ativo={ctx.tocandoId === 'mesmo-acorde-base'}
+            onClick={() => ctx.alternar('mesmo-acorde-base', async () => {
+              await tocarAcorde(midisDoAcorde(resultado.acorde), ctx.instrumento);
+            })}
+          />
+        </div>
+      </div>
+      {resultado.opcoes.map((opcao, indice) => {
+        const id = `mesmo-acorde-${indice}`;
+        const midis = opcao.notasPc.map((pc) => {
+          let midi = raizMidi + ((pc - fundamentalPc + 12) % 12);
+          if (midi < raizMidi) midi += 12;
+          return midi;
+        }).sort((a, b) => a - b);
+        return (
+          <div key={opcao.titulo} className="rounded-2xl bg-brand-card p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold">{opcao.titulo}</div>
+              <span className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide">
+                {opcao.tipo === 'arpejo' ? 'Arpejo' : 'Escala'}
+              </span>
+            </div>
+            <div className="mt-1 text-sm text-white/80">
+              Notas {opcao.notas.join(', ')}
+              {opcao.formula ? `. Fórmula ${opcao.formula.join(', ')}` : ''}
+            </div>
+            <div className="mt-1 text-sm">
+              Sobre {resultado.acorde.cifra}, vira <strong>{opcao.vira}</strong>.
+            </div>
+            <p className="mt-1 text-sm text-white/80">{opcao.explicacao}</p>
+            <div className="mt-3">
+              <BotaoOuvir
+                rotulo={`Ouvir ${opcao.titulo} sobre ${resultado.acorde.cifra}`}
+                texto={`Ouvir sobre ${resultado.acorde.cifra}`}
+                ativo={ctx.tocandoId === id}
+                onClick={() => ctx.alternar(id, async (onPasso) => {
+                  await tocarAcorde(midisDoAcorde(resultado.acorde), ctx.instrumento, { duracaoSeg: 4 });
+                  await tocarEscala([...midis, midis[0] + 12], ctx.instrumento, { descer: true, onPasso });
+                })}
+              />
+            </div>
+          </div>
+        );
+      })}
+      <p className="text-sm text-white/70">
+        Treino: toque o acorde em loop, fraseie um caminho por compasso e pouse nas notas
+        do arpejo próprio. Quando o ouvido acostumar, misture dois caminhos na mesma frase.
+      </p>
+    </div>
+  );
+}
+
 function FerramentaFrases({ ctx }: { ctx: ContextoFerramenta }) {
   const [contexto, setContexto] = useState<ContextoFrase>('maior');
   const [tonPc, setTonPc] = useState(0);
@@ -940,6 +1033,7 @@ export function Ferramentas({ onPerguntar, initialTool: initialToolRaw = 'campo'
           />
         )}
         {ferramenta === 'escalas' && <FerramentaEscalas ctx={ctx} />}
+        {ferramenta === 'mesmo-acorde' && <FerramentaMesmoAcorde ctx={ctx} />}
         {ferramenta === 'frases' && <FerramentaFrases ctx={ctx} />}
       </div>
 

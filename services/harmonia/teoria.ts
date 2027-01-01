@@ -1085,3 +1085,163 @@ export function notaSoletradaNoAcorde(acorde: AcordeInfo, pc: number, midi?: num
   if (idx >= 0) return acorde.notas[idx];
   return nomeNota(midi ?? pc);
 }
+
+// ---------------------------------------------------------------------------
+// Varias escalas e arpejos no mesmo acorde: o mesmo universo harmonico
+// rende sonoridades diferentes sobre o mesmo baixo. Sobre um dominante,
+// por exemplo, o arpejo do meio diminuto da terca, o menor da quinta e
+// o maior com setima da quarta sao intercambiaveis com o arpejo proprio.
+// ---------------------------------------------------------------------------
+
+export interface OpcaoMesmoAcorde {
+  titulo: string;
+  tipo: 'arpejo' | 'escala';
+  notas: string[];
+  notasPc: number[];
+  formula?: string[];
+  /** O que a sonoridade vira sobre o baixo do acorde. */
+  vira: string;
+  explicacao: string;
+}
+
+export interface MesmoAcorde {
+  acorde: AcordeInfo;
+  opcoes: OpcaoMesmoAcorde[];
+}
+
+const ESCALAS_EXTRA: Record<string, EscalaDef> = {
+  diminuta: { nome: 'Diminuta (tom, semitom)', intervalos: [0, 2, 3, 5, 6, 8, 9, 11], formula: ['1', '9', '♯9', '3', '♯11', '5', '13', '♭7'] },
+  tonsInteiros: { nome: 'Tons inteiros', intervalos: [0, 2, 4, 6, 8, 10], formula: ['1', '9', '3', '♯11', '♯5', '♭7'] },
+};
+
+function escalaExtraSobre(acorde: AcordeInfo, chave: string) {
+  const def = ESCALAS_EXTRA[chave];
+  const notas = def.intervalos.map((st) => nomeNota(mod12(acorde.fundamentalPc + st),
+    [1, 3, 5, 8, 10].includes(acorde.fundamentalPc)));
+  return {
+    nome: `${acorde.fundamental} ${def.nome.toLowerCase()}`,
+    notas,
+    notasPc: def.intervalos.map((st) => mod12(acorde.fundamentalPc + st)),
+    formula: def.formula,
+  };
+}
+
+function arpejoOpcao(
+  acordeBase: AcordeInfo,
+  deslocamento: number,
+  sufixo: string,
+  vira: string,
+  explicacao: string,
+): OpcaoMesmoAcorde {
+  const outro = montarAcorde(mod12(acordeBase.fundamentalPc + deslocamento), sufixo);
+  return {
+    titulo: `Arpejo de ${outro.cifra}`,
+    tipo: 'arpejo',
+    notas: outro.notas,
+    notasPc: outro.notasPc,
+    vira,
+    explicacao,
+  };
+}
+
+function escalaOpcao(
+  acordeBase: AcordeInfo,
+  chave: string,
+  vira: string,
+  explicacao: string,
+): OpcaoMesmoAcorde {
+  const esc = ESCALAS[chave] ? escalaSobre(acordeBase, chave) : escalaExtraSobre(acordeBase, chave);
+  return {
+    titulo: `Escala ${esc.nome}`,
+    tipo: 'escala',
+    notas: esc.notas,
+    notasPc: esc.notasPc,
+    formula: esc.formula,
+    vira,
+    explicacao,
+  };
+}
+
+export function escalasNoMesmoAcorde(fundamentalPc: number, sufixo: string): MesmoAcorde {
+  const acorde = montarAcorde(fundamentalPc, sufixo);
+  const proprio: OpcaoMesmoAcorde = {
+    titulo: `Arpejo de ${acorde.cifra}`,
+    tipo: 'arpejo',
+    notas: acorde.notas,
+    notasPc: acorde.notasPc,
+    vira: acorde.cifra,
+    explicacao: 'O caminho de casa: as notas do próprio acorde. Comece por aqui e pouse nelas.',
+  };
+  if (['7', '9', '7(♭9)', '7(♯9)', '7(♯11)', '7alt', '7(♭13)', '7(♯5)'].includes(sufixo)) {
+    return {
+      acorde,
+      opcoes: [
+        proprio,
+        arpejoOpcao(acorde, 4, 'm7(♭5)', 'dominante com nona, 7(9)',
+          'O meio diminuto da terça traz a nona e a décima terceira. Com o baixo do dominante, vira um 7(9) cheio, presente em trocentas músicas.'),
+        arpejoOpcao(acorde, 7, 'm7', 'clima SUS, 9sus4',
+          'O menor da quinta suspende a terça e deixa a sonoridade aberta, perto do SUS. Ótimo para respirar antes de resolver.'),
+        arpejoOpcao(acorde, 5, '7M', 'dominante SUS com décima primeira',
+          'O maior com sétima da quarta coloca a quarta e a sexta sobre o dominante. Também cai no universo SUS, com brilho.'),
+        escalaOpcao(acorde, 'mixolidio', 'dominante natural',
+          'A escala mãe do dominante: todas as notas do campo maior de origem. Segura e musical.'),
+        escalaOpcao(acorde, 'lidioDominante', 'dominante com ♯11',
+          'Troca a quarta pela ♯11 e o dominante ganha cor moderna, sem brigar com a terça.'),
+        escalaOpcao(acorde, 'diminuta', 'dominante com ♭9 e 13',
+          'Oito notas alternando tom e semitom: tensão elegante que resolve de meio tom.'),
+        escalaOpcao(acorde, 'alterada', 'dominante alterado',
+          'Todas as tensões alteradas de uma vez. Use no fim do compasso e resolva de meio tom.'),
+        escalaOpcao(acorde, 'tonsInteiros', 'dominante com ♯5',
+          'Só tons inteiros: sonoridade flutuante, de sonho, clássica do jazz e da bossa.'),
+      ],
+    };
+  }
+  if (['m7', 'm9', 'm', 'm6'].includes(sufixo)) {
+    return {
+      acorde,
+      opcoes: [
+        proprio,
+        arpejoOpcao(acorde, 3, '7M', 'menor com nona e sexta',
+          'O maior com sétima da terça menor traz a nona e a sexta. O menor ganha luz sem perder a identidade.'),
+        arpejoOpcao(acorde, 7, 'm7', 'menor com décima primeira',
+          'O menor da quinta coloca a quarta no arpejo, clima suspenso e aberto sobre o menor.'),
+        escalaOpcao(acorde, 'dorico', 'menor com sexta maior',
+          'O menor do jazz e do fusion: a sexta maior é a nota característica, destaque ela.'),
+        escalaOpcao(acorde, 'menorMelodica', 'menor com sétima maior',
+          'Sexta e sétima maiores sobre o menor: som sofisticado, de cinema.'),
+        escalaOpcao(acorde, 'pentaMenor', 'menor direto',
+          'Cinco notas sem erro para frasear com segurança e sentimento.'),
+      ],
+    };
+  }
+  if (sufixo === 'm7(♭5)') {
+    return {
+      acorde,
+      opcoes: [
+        proprio,
+        arpejoOpcao(acorde, 3, 'm7', 'meio diminuto com nona',
+          'O menor da terça menor traz a nona natural e suaviza o meio diminuto.'),
+        escalaOpcao(acorde, 'locrio2', 'meio diminuto moderno',
+          'Lócrio com segunda natural: o padrão do jazz moderno para o ii meio diminuto.'),
+        escalaOpcao(acorde, 'locrio', 'meio diminuto áspero',
+          'O lócrio puro, com ♭2: tensão máxima pedindo o dominante.'),
+      ],
+    };
+  }
+  return {
+    acorde,
+    opcoes: [
+      proprio,
+      arpejoOpcao(acorde, 4, 'm7', 'maior com nona e sexta',
+        'O menor da terça traz a nona e a sexta: o maior vira 6/9 sem esforço.'),
+      arpejoOpcao(acorde, 7, '7M', 'maior com ♯11',
+        'O maior com sétima da quinta coloca a ♯11, o brilho lídio sobre o acorde maior.'),
+      escalaOpcao(acorde, 'jonio', 'maior natural',
+        'A escala maior completa, o repouso do tom. Evite segurar a quarta sobre a terça.'),
+      escalaOpcao(acorde, 'lidio', 'maior lídio',
+        'A ♯4 tira o atrito da quarta e deixa o maior flutuando, som de trilha.'),
+      escalaOpcao(acorde, 'pentaMaior', 'maior direto',
+        'Cinco notas doces para melodias claras sobre o maior.'),
+    ],
+  };
+}
