@@ -9,6 +9,7 @@ import {
   escalasNoMesmoAcorde,
   midisDoAcorde,
   modos,
+  retornoCromaticoIV,
   substituicoes,
 } from '../../services/harmonia/teoria';
 import { CREDITOS_AUDIO, pararTudo, tocarAcorde, tocarEscala, tocarFrase, tocarNota, tocarProgressao } from '../../services/harmonia/audio';
@@ -482,6 +483,39 @@ function FerramentaSubstituir({ ctx }: { ctx: ContextoFerramenta }) {
           );
         })}
       </div>
+
+      {!menor && (() => {
+        const retorno = retornoCromaticoIV(tonPc);
+        const linha = (titulo: string, acordes: typeof retorno.simples, id: string) => (
+          <div className="mt-2">
+            <div className="text-sm font-semibold">{titulo}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              {acordes.map((a, idx) => (
+                <span key={idx} className={`inline-block rounded-lg px-2 py-0.5 font-bold transition ${
+                  ctx.tocandoId === id && ctx.passo === idx
+                    ? 'bg-brand-gradient text-white ring-2 ring-white scale-110'
+                    : 'bg-white/10 text-white'
+                }`}>{a.cifra}</span>
+              ))}
+              <BotaoOuvir
+                rotulo={`Ouvir: ${titulo}`}
+                ativo={ctx.tocandoId === id}
+                onClick={() => ctx.alternar(id, async (onPasso) => {
+                  await tocarProgressao(acordes.map((a) => midisDoAcorde(a)), ctx.instrumento, 1.5, onPasso);
+                })}
+              />
+            </div>
+          </div>
+        );
+        return (
+          <div className="rounded-2xl bg-brand-card p-4 text-white">
+            <div className="font-bold">Voltar do IV para o I, jeito cromático</div>
+            <p className="mt-1 text-sm text-white/80">{retorno.explicacao}</p>
+            {linha('Caminho simples, I, IV, III, II, I', retorno.simples, 'retorno-simples')}
+            {linha('Movimento cromático do IV ao I', retorno.cromatico, 'retorno-cromatico')}
+          </div>
+        );
+      })()}
     </div>
   );
 }

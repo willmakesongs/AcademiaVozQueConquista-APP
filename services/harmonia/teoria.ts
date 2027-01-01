@@ -216,6 +216,7 @@ export const QUALIDADES: Record<string, QualidadeDef> = {
   '7(♯11)': { intervalos: [0, 4, 7, 10, 18], passos: [0, 2, 4, 6, 3], rotulo: 'dominante com décima primeira sustenido' },
   '7M(♯11)': { intervalos: [0, 4, 7, 11, 18], passos: [0, 2, 4, 6, 3], rotulo: 'maior lídio, com décima primeira sustenido' },
   '7alt': { intervalos: [0, 4, 10, 13, 15, 20], passos: [0, 2, 6, 1, 1, 5], rotulo: 'dominante alterado' },
+  '7M(6)': { intervalos: [0, 4, 7, 9, 11], passos: [0, 2, 4, 5, 6], rotulo: 'maior com sexta e sétima maior' },
   '7(♭13)': { intervalos: [0, 4, 7, 10, 20], passos: [0, 2, 4, 6, 5], rotulo: 'dominante com décima terceira bemol' },
 };
 
@@ -1207,10 +1208,12 @@ export function escalasNoMesmoAcorde(fundamentalPc: number, sufixo: string): Mes
           'O menor da quinta coloca a quarta no arpejo, clima suspenso e aberto sobre o menor.'),
         escalaOpcao(acorde, 'dorico', 'menor com sexta maior',
           'O menor do jazz e do fusion: a sexta maior é a nota característica, destaque ela.'),
+        arpejoOpcao(acorde, 0, 'm(7M)', 'menor turbinado, com sétima maior',
+          'Coloque a sétima maior dentro do acorde menor: sobre o Lá menor, o arpejo com o Sol sustenido. Compare sem e com ela, aparece uma tensão bonita que turbina o solo sem sair do acorde.'),
         escalaOpcao(acorde, 'menorMelodica', 'menor com sétima maior',
           'Sexta e sétima maiores sobre o menor: som sofisticado, de cinema.'),
         arpejoOpcao(acorde, 0, 'm6', 'menor dórico, o som do menor seis',
-          'Troque a quinta pela sexta maior e o menor vira dórico: é o famoso acorde menor seis, uma das sonoridades mais bonitas do violão. Detalhe de paranauê: esse mesmo desenho é o meio diminuto da sexta, as notas são as mesmas, muda só o baixo.'),
+          'Troque a quinta pela sexta maior e o menor vira dórico: é o famoso acorde menor seis, uma das sonoridades mais bonitas do violão. Detalhe de paranauê: esse mesmo desenho é o meio diminuto da sexta, as notas são as mesmas, muda só o baixo. Como função, o menor seis trabalha como II grau do tom maior uma segunda acima, tipo Dm6 em Dó maior, e também aparece por empréstimo modal.'),
         escalaOpcao(acorde, 'pentaMenor', 'menor direto',
           'Cinco notas sem erro para frasear com segurança e sentimento.'),
       ],
@@ -1247,5 +1250,43 @@ export function escalasNoMesmoAcorde(fundamentalPc: number, sufixo: string): Mes
       escalaOpcao(acorde, 'pentaMaior', 'maior direto',
         'Cinco notas doces para melodias claras sobre o maior.'),
     ],
+  };
+}
+
+export interface RetornoCromaticoIV {
+  simples: AcordeInfo[];
+  cromatico: AcordeInfo[];
+  explicacao: string;
+}
+
+/** Jeito diferente de voltar do IV para o I: descida cromatica de acordes maiores. */
+export function retornoCromaticoIV(tonPc: number): RetornoCromaticoIV {
+  const tom = tomMaior(tonPc);
+  const em = (desloc: number, sufixo: string, letraDesloc: number, baixoDesloc?: number, baixoLetra?: number) => {
+    const cifra = soletrarNota(tom.letra, letraDesloc, desloc, tonPc);
+    const letra = LETRAS[(LETRAS.indexOf(tom.letra) + letraDesloc + 7) % 7];
+    return montarAcorde(mod12(tonPc + desloc), sufixo, {
+      letra, cifraFundamental: cifra,
+      ...(baixoDesloc !== undefined ? {
+        baixoPc: mod12(tonPc + baixoDesloc),
+        cifraBaixo: soletrarNota(tom.letra, baixoLetra ?? 0, baixoDesloc, tonPc),
+      } : {}),
+    });
+  };
+  const i = em(0, '7M', 0);
+  const iv = em(5, '7M', 3);
+  const simples = [i, iv, em(4, 'm7', 2), em(2, 'm7', 1), em(0, '', 0)];
+  const cromatico = [
+    iv,
+    em(0, '', 0, 4, 2),
+    em(3, '7M(6)', 2),
+    em(10, '', 6, 4, 2),
+    em(1, '7M(6)', 1),
+    em(0, '', 0),
+  ];
+  return {
+    simples,
+    cromatico,
+    explicacao: `O caminho simples volta do IV descendo pelos graus III e II até o I. O cromático troca a descida por acordes maiores deslizando de meio em meio tom, com o baixo caminhando, até pousar no I. Parece muito acorde, mas é um padrão só: ouça a sequência e repare no caminho até o primeiro grau.`,
   };
 }
