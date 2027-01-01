@@ -136,10 +136,10 @@ export const HarmoniaScreen: React.FC<HarmoniaScreenProps> = ({
           className="w-10 h-10 object-contain"
         />
         <p className="text-[13px] font-medium text-gray-200">
-          Desenvolvido por Will (Wilson Claudiano)
+          Desenvolvido por Will · <a href="https://www.instagram.com/wilsonclaudiano" target="_blank" rel="noopener noreferrer" className="font-bold text-brand-pink underline">@wilsonclaudiano</a>
         </p>
         <p className="text-[12px] text-gray-400">
-          Versão 1.35 · Atualizado em 20 de dezembro de 2026
+          Versão 1.36 · Atualizado em 1 de janeiro de 2027
         </p>
         <p className="text-[11px] leading-relaxed text-gray-500 max-w-md">
           Amostras de piano: Salamander Grand Piano (Yamaha C5), CC BY 3.0.

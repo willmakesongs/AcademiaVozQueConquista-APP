@@ -1108,7 +1108,7 @@ export function Ferramentas({ onPerguntar, initialTool: initialToolRaw = 'campo'
 
       <footer className="border-t border-white/10 pt-3 text-center text-[11px] text-white/50">
         <div>{CREDITOS_AUDIO}</div>
-        <div>Desenvolvido por Will (Wilson Claudiano)</div>
+        <div>Desenvolvido por Will · <a href="https://www.instagram.com/wilsonclaudiano" target="_blank" rel="noopener noreferrer" className="font-bold text-brand-pink underline">@wilsonclaudiano</a></div>
       </footer>
     </div>
   );
