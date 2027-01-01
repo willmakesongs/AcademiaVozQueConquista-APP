@@ -1290,3 +1290,31 @@ export function retornoCromaticoIV(tonPc: number): RetornoCromaticoIV {
     explicacao: `O caminho simples volta do IV descendo pelos graus III e II até o I. O cromático troca a descida por acordes maiores deslizando de meio em meio tom, com o baixo caminhando, até pousar no I. Parece muito acorde, mas é um padrão só: ouça a sequência e repare no caminho até o primeiro grau.`,
   };
 }
+
+export interface FinalizacaoEstendida {
+  normal: AcordeInfo[];
+  emprestado: AcordeInfo[];
+  emprestadoMenor: AcordeInfo[];
+  explicacao: string;
+}
+
+/** Finalizar estendendo a expectativa: resolve por um instante num acorde emprestado. */
+export function finalizacaoEstendida(tonPc: number): FinalizacaoEstendida {
+  const tom = tomMaior(tonPc);
+  const em = (desloc: number, sufixo: string, letraDesloc: number) => {
+    const cifra = soletrarNota(tom.letra, letraDesloc, desloc, tonPc);
+    const letra = LETRAS[(LETRAS.indexOf(tom.letra) + letraDesloc + 7) % 7];
+    return montarAcorde(mod12(tonPc + desloc), sufixo, { letra, cifraFundamental: cifra });
+  };
+  const ii = em(2, 'm7', 1);
+  const v = em(7, '7', 4);
+  const i = em(0, '', 0);
+  const bvi = em(8, '7M', 5);
+  const ivm = em(5, 'm7', 3);
+  return {
+    normal: [ii, v, i],
+    emprestado: [ii, v, bvi, i],
+    emprestadoMenor: [ii, v, ivm, i],
+    explicacao: `Em vez de resolver direto no primeiro grau, resolva por um instante num acorde emprestado, que não tem nada a ver com o tom, como o ${bvi.cifra} ou o ${ivm.cifra}. Isso estende a expectativa da finalização e, quando o ${i.cifra} chega de fato, o efeito fica muito mais bonito.`,
+  };
+}
